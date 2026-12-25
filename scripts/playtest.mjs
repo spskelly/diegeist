@@ -144,6 +144,282 @@ const decide = (page) => page.evaluate(() => {
   return { key: ' ', info };
 });
 
+// --- town driver: the same flow for keyboard and touch ---
+function townDriver(page, label, touch) {
+  const g = (fn, arg) => page.evaluate(fn, arg);
+  const tag = (name) => `${label}-${name}`;
+  const d = {};
+  const wait = async (fn, arg, msg, ms = 6000) => {
+    try { await page.waitForFunction(fn, arg, { timeout: ms, polling: 50 }); return true; } catch { problems.push(`${label}: ${msg}`); return false; }
+  };
+  const tapXY = async (x, y) => { await page.touchscreen.tap(x, y); await frames(page, 4); };
+  const region = (match) => g((m) => {
+    const r = [...window.__game.ui.regions].reverse().find(r => r.meta && Object.entries(m).every(([k, v]) => r.meta[k] === v));
+    return r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : null;
+  }, match);
+  d.tapLabel = async (text) => {
+    const r = await region({ label: text });
+    if (!check(!!r, `${label}: button "${text}" should exist`)) return;
+    await tapXY(r.x, r.y);
+  };
+  const tile = (x, y) => g(([x, y]) => { const c = window.__game.camera; const p = c.tileToScreen(x, y); return { x: p.sx + c.tileSize / 2, y: p.sy + c.tileSize / 2 }; }, [x, y]);
+  d.tapTile = async (x, y) => { const p = await tile(x, y); await tapXY(p.x, p.y); };
+  const panelId = () => g(() => window.__game.townPanel?.id || null);
+  d.panelId = panelId;
+  // closes every queued story scene and panel
+  d.drain = async () => {
+    for (let i = 0; i < 60; i++) {
+      await frames(page, 3);
+      const open = await g(() => ({ panel: !!window.__game.townPanel, queue: window.__game.townQueue.length, build: !!window.__game.townBuild }));
+      if (!open.panel && (open.build || !open.queue)) return;
+      if (open.panel) await press(page, 'Escape');
+    }
+    problems.push(`${label}: story scenes never ran out`);
+  };
+  d.openBar = async (name, key) => { if (touch) await d.tapLabel(name); else await press(page, key); };
+  // moves the cursor to a row by title on the given tab and confirms it
+  d.choose = async (title, tab = 0) => {
+    await frames(page, 2);
+    const count = await g(() => window.__game.townPanel?.tabCount || 1);
+    if (tab > 0 && tab < count) {
+      if (touch) { const r = await region({ tab }); if (r) await tapXY(r.x, r.y); }
+      else for (let i = 0; i < tab; i++) await press(page, 'Tab');
+    }
+    const found = await g((title) => {
+      const game = window.__game; const p = game.townPanel;
+      if (!p) return null;
+      const entries = townPanelSpec(p.id).entries(game, p, getTown(game.saveData));
+      const rows = entries.filter(e => !e.heading);
+      const i = rows.findIndex(e => e.title === title);
+      if (i < 0) return { missing: rows.map(e => e.title).join(', ') };
+      p.cursor = i;
+      return { row: i, confirm: rows[i].confirmLabel || null, oneTap: !!rows[i].oneTap };
+    }, title);
+    if (!check(found && !found.missing, `${label}: row "${title}" missing (${found?.missing ?? 'no panel'})`)) return false;
+    await frames(page, 3);
+    if (!touch) await press(page, 'Enter');
+    else if (found.confirm && !found.oneTap) await d.tapLabel(found.confirm);
+    else { const r = await region({ row: found.row }); if (check(!!r, `${label}: row "${title}" should be tappable`)) await tapXY(r.x, r.y); }
+    await frames(page, 3);
+    return true;
+  };
+  // stands the player near something, then walks the last stretch for real
+  const standNear = (spot) => g((spot) => {
+    const game = window.__game; const map = game.townMap;
+    const free = (x, y) => map.inBounds(x, y) && map.isWalkable(x, y) && !game.townVillagers.some(v => v.x === x && v.y === y);
+    for (const [dx, dy] of spot.offsets) {
+      if (free(spot.x + dx, spot.y + dy)) { game.townPlayerPos = { x: spot.x + dx, y: spot.y + dy }; return { dx, dy }; }
+    }
+    return null;
+  }, spot);
+  const KEY = { '0,1': 'ArrowUp', '0,-1': 'ArrowDown', '1,0': 'ArrowLeft', '-1,0': 'ArrowRight' };
+  const around = [[0, 1], [-1, 0], [1, 0], [0, -1]];
+  d.visit = async (type) => {
+    const t = await g((type) => { const b = getTown(window.__game.saveData).buildings.find(b => b.type === type); return b ? { door: getDoorstep(b), x: b.x, y: b.y, def: BUILDING_DEFS[type] } : null; }, type);
+    if (!check(!!t, `${label}: ${type} should be built`)) return;
+    const near = await standNear({ ...t.door, offsets: touch ? [[0, 2], [0, 1], [-2, 0], [2, 0], [0, 0]] : [[0, 1], [0, 0]] });
+    await frames(page, 4);
+    if (touch) await d.tapTile(t.x + Math.floor(t.def.w / 2), t.y + t.def.h - 1);
+    else {
+      if (near && (near.dx || near.dy)) await press(page, 'ArrowUp');
+      await press(page, 'Enter');
+    }
+    await wait((type) => window.__game.townPanel?.id === type, type, `${type} panel should open`);
+  };
+  d.fixture = async (id, spot) => {
+    await standNear({ ...spot, offsets: [[0, 2], [0, 1], [-1, 1], [1, 1], [-2, 0], [2, 0]] });
+    await frames(page, 4);
+    if (touch) await d.tapTile(spot.x, spot.y);
+    else {
+      await g((spot) => { const game = window.__game; const ok = [[0, 0], [0, 1], [-1, 0], [1, 0], [0, -1]].find(([dx, dy]) => game.townMap.isWalkable(spot.x + dx, spot.y + dy)); game.townPlayerPos = { x: spot.x + ok[0], y: spot.y + ok[1] }; }, spot);
+      await press(page, 'Enter');
+    }
+    await wait((id) => window.__game.townPanel?.id === id, id, `${id} panel should open`);
+  };
+  d.talk = async (id) => {
+    const v = await g((id) => { const v = window.__game.townVillagers.find(v => v.id === id); return v ? { x: v.x, y: v.y } : null; }, id);
+    if (!check(!!v, `${label}: ${id} should be in town`)) return;
+    const near = await standNear({ ...v, offsets: around });
+    await frames(page, 2);
+    if (touch) { const now = await g((id) => { const v = window.__game.townVillagers.find(v => v.id === id); return { x: v.x, y: v.y }; }, id); await d.tapTile(now.x, now.y); }
+    else if (check(!!near, `${label}: should be able to stand next to ${id}`)) await press(page, 'Enter');
+    await wait(() => window.__game.townPanel?.id === 'dialogue', null, `talking to ${id} should open dialogue`);
+    await frames(page, 4);
+    await shot(page, tag('talk'));
+    for (let i = 0; i < 12 && !(await g(() => window.__game.townPanel?.choosing)); i++) {
+      if (touch) await tapXY((page.viewportSize().width) / 2, page.viewportSize().height - 90); else await press(page, 'Enter');
+    }
+    await frames(page, 3);
+    await shot(page, tag('talk-choices'));
+    await press(page, 'Escape');
+  };
+  d.place = async (name) => {
+    await d.openBar('Build', 'b');
+    await d.choose(name, 0);
+    if (!check(await g(() => !!window.__game.townBuild), `${label}: placing ${name} should start build mode`)) return;
+    await shot(page, tag(`ghost-${name.toLowerCase()}`));
+    check(await g(() => window.__game.townBuild.ghost.ok), `${label}: first ${name} ghost should be valid`);
+    if (touch) await d.tapLabel('Place'); else await press(page, 'Enter');
+    check(await g(() => !window.__game.townBuild), `${label}: ${name} should be placed`);
+    await d.drain();
+  };
+  d.wait = wait;
+  d.g = g;
+  d.tag = tag;
+  return d;
+}
+
+async function townFlow(page, label, touch) {
+  const d = townDriver(page, label, touch);
+  const { g, tag } = d;
+  // stock the save as if several villagers had been carried home
+  await g(() => {
+    const game = window.__game; const save = game.saveData;
+    for (const id of ['lena', 'kael', 'mira', 'duff', 'sable']) rescueVillager(save, id);
+    for (const key of Object.keys(save.materials)) save.materials[key] = 400;
+    save.currency = 900;
+    persistSaveData(save);
+    game.enterTown();
+  });
+  await frames(page, 6);
+  await shot(page, tag('arrival'));
+  await d.drain();
+  for (const name of ['Farm', 'Forge', 'Apothecary', 'Tavern', 'Shrine']) await d.place(name);
+  await shot(page, tag('built'));
+
+  // decor: painting stays active
+  await d.openBar('Build', 'b');
+  await d.choose('Tree', 1);
+  await shot(page, tag('ghost-decor'));
+  for (let i = 0; i < 3; i++) {
+    if (touch) await d.tapLabel('Place'); else await press(page, 'Enter');
+    if (touch) {
+      const at = await g(() => ({ x: window.__game.townBuild.ghost.x, y: window.__game.townBuild.ghost.y }));
+      await d.tapTile(at.x + 1, at.y);
+    } else await press(page, 'ArrowRight');
+  }
+  check(await g(() => getTown(window.__game.saveData).decor.length) >= 2, `${label}: decor should be painted`);
+  await shot(page, tag('decor'));
+  if (touch) await d.tapLabel('Done'); else await press(page, 'Escape');
+
+  // move the forge
+  const before = await g(() => { const b = getTown(window.__game.saveData).buildings.find(b => b.type === 'forge'); return { x: b.x, y: b.y }; });
+  await d.openBar('Build', 'b');
+  await d.choose('Move Forge', 2);
+  if (touch) {
+    // drag the outline with a finger
+    const size = await g(() => window.__game.camera.tileSize);
+    await page.mouse.move(195, 420); await page.mouse.down(); await page.mouse.move(195 - size * 3, 420, { steps: 6 }); await page.mouse.up();
+    await frames(page, 4);
+    check(await g((x) => window.__game.townBuild.ghost.x !== x, before.x), `${label}: dragging should move the ghost`);
+  } else for (let i = 0; i < 2; i++) await press(page, 'ArrowLeft');
+  // search outward for a legal spot, aiming like a player would
+  for (let i = 0; i < 14 && !(await g(() => window.__game.townBuild.ghost.ok)); i++) {
+    if (touch) { const at = await g(() => ({ x: window.__game.townBuild.ghost.x, y: window.__game.townBuild.ghost.y })); await d.tapTile(at.x, at.y - 1); }
+    else await press(page, 'ArrowLeft');
+  }
+  await shot(page, tag('move'));
+  if (touch) await d.tapLabel('Move here'); else await press(page, 'Enter');
+  const after = await g(() => { const b = getTown(window.__game.saveData).buildings.find(b => b.type === 'forge'); return { x: b.x, y: b.y }; });
+  check(before.x !== after.x || before.y !== after.y, `${label}: forge should have moved`);
+  await d.drain();
+
+  await d.talk('lena');
+  await d.drain();
+
+  await d.visit('farm');
+  await shot(page, tag('farm'));
+  await d.choose('Upgrade to level 2', 1);
+  check(await g(() => getTown(window.__game.saveData).buildings.find(b => b.type === 'farm').level) === 2, `${label}: farm should be level 2`);
+  await press(page, 'Escape');
+  await d.drain();
+
+  for (const [type, pickRow, key] of [['apothecary', 'brews', 'brews'], ['shrine', 'blessing', 'blessings'], ['tavern', 'rumor', 'rumor']]) {
+    await d.visit(type);
+    const title = await g((type) => {
+      const game = window.__game; const p = game.townPanel;
+      const rows = townPanelSpec(type).entries(game, p, getTown(game.saveData)).filter(e => !e.heading && e.confirm && !e.muted);
+      return rows[0]?.title;
+    }, type);
+    await shot(page, tag(type));
+    await d.choose(title, 0);
+    const done = await g((key) => { const v = getTown(window.__game.saveData).prep[key]; return Array.isArray(v) ? v.length > 0 : typeof v === 'string' ? true : !!v && Object.keys(v).length > 0; }, key);
+    check(done, `${label}: ${pickRow} should be packed for the run`);
+    await press(page, 'Escape');
+    await d.drain();
+  }
+
+  await d.openBar('Ledger', 'l');
+  check((await d.panelId()) === 'ledger', `${label}: ledger should open`);
+  await frames(page, 3);
+  await shot(page, tag('ledger'));
+  await press(page, 'Escape');
+
+  // descend
+  await d.fixture('gate', { x: 15, y: 1 });
+  await shot(page, tag('gate'));
+  await d.choose('Descend', 0);
+  await d.wait(() => window.__game.state === 'playing', null, 'the gate should start a run');
+  check(await g(() => window.__game.player.belt.concat(window.__game.player.inventory).some(i => i?.effect === 'recall')), `${label}: first run should carry a recall draught`);
+
+  // open an echo
+  const echo = await g(() => {
+    const game = window.__game; game.player.maxHp = 900; game.player.hp = 900;
+    game.map.entities = game.map.entities.filter(e => e.type !== 'enemy');
+    const echo = (game.map.echoes || [])[0];
+    if (!echo) return null;
+    for (const [dx, dy, key] of [[0, 1, 'ArrowUp'], [0, -1, 'ArrowDown'], [1, 0, 'ArrowLeft'], [-1, 0, 'ArrowRight']]) {
+      if (game.map.isWalkable(echo.x + dx, echo.y + dy)) {
+        game.player.position = { x: echo.x + dx, y: echo.y + dy };
+        computeFOV(game.map, game.player.position.x, game.player.position.y, getFovRadius(game));
+        game.camera.centerOn(echo.x, echo.y, game.map.width, game.map.height);
+        return { key };
+      }
+    }
+    return null;
+  });
+  if (check(!!echo, `${label}: floor 1 of a first run should hold an echo`)) {
+    await frames(page, 3);
+    await shot(page, tag('echo'));
+    await press(page, echo.key);
+    check(await g(() => window.__game.map.echoes.some(e => e.opened)), `${label}: walking onto the echo should open it`);
+  }
+
+  // recall, then come back through the portal
+  const slot = await g(() => window.__game.player.belt.findIndex(i => i?.effect === 'recall'));
+  await g(() => { window.__game.map.entities = window.__game.map.entities.filter(e => e.type !== 'enemy'); });
+  if (slot >= 0) await press(page, String(slot + 1)); else await g(() => useRecall(window.__game));
+  await d.wait(() => window.__game.state === 'town', null, 'recall should return to town');
+  await frames(page, 6);
+  await shot(page, tag('recalled'));
+  await d.drain();
+  // a reload with the portal open lands in town with it intact
+  await page.reload();
+  await page.waitForFunction(() => window.__game && window.__game.state !== 'init');
+  check(await g(() => window.__game.state === 'town' && getTown(window.__game.saveData).portal && !!readRunSnapshot()?.portal), `${label}: reload keeps the portal`);
+  await d.drain();
+  await d.fixture('gate', { x: 15, y: 1 });
+  await shot(page, tag('gate-portal'));
+  await d.choose('Return through the portal', 0);
+  await d.wait(() => window.__game.state === 'playing', null, 'the portal should resume the run');
+
+  // die and come home
+  await g(() => { window.__game.treePassiveEffects.death_save = false; window.__game.treePassiveEffects.second_wind = 0; handlePlayerDeath(window.__game, 'Goblin'); });
+  for (let i = 0; i < 80 && (await state(page)) === 'deathSplash'; i++) await press(page, 'Enter');
+  await press(page, 'Enter');
+  check((await state(page)) === 'postDeathMenu', `${label}: death should reach the post death menu, got ${await state(page)}`);
+  await shot(page, tag('postdeath'));
+  await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  await d.wait(() => window.__game.state === 'town' && window.__game.townPanel, null, 'coming home should show a scene');
+  for (let i = 0; i < 8 && (await d.panelId()) !== 'homecoming'; i++) await press(page, 'Escape');
+  await frames(page, 6);
+  check((await d.panelId()) === 'homecoming', `${label}: homecoming panel should show`);
+  await shot(page, tag('homecoming'));
+  await d.drain();
+  await shot(page, tag('town-after'));
+}
+
 // --- 1. keyboard flow through every screen, then the bot ---
 {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -155,20 +431,29 @@ const decide = (page) => page.evaluate(() => {
   for (let i = 0; i < idx; i++) await press(page, 'ArrowDown');
   await press(page, 'Enter');
   check((await state(page)) === 'town', `enter should go to town, got ${await state(page)}`);
+  await frames(page, 6);
+  check(await page.evaluate(() => window.__game.townPanel?.id === 'dialogue'), 'first visit should open the narrator scene');
+  await shot(page, 'intro');
+  await press(page, 'Escape');
   await shot(page, 'town');
-  await page.keyboard.down('ArrowUp'); await page.waitForTimeout(160); await page.keyboard.up('ArrowUp'); await frames(page, 2);
-  await press(page, 'Enter');
-  check((await state(page)) === 'hubMenu', 'shelter should open the hub');
-  for (const [i, expected] of [[1, 'hubShop'], [2, 'skillTree'], [3, 'hubStash'], [4, 'hubAchievements']]) {
-    await page.evaluate(() => { window.__game.hubMenuIndex = 0; });
-    for (let k = 0; k < i; k++) await press(page, 'ArrowDown');
+  const openShelter = async () => {
+    await page.evaluate(() => { window.__game.townPlayerPos = { x: 16, y: 18 }; });
+    await press(page, 'ArrowUp');
     await press(page, 'Enter');
-    check((await state(page)) === expected, `hub option ${i} should open ${expected}`);
+    check(await page.evaluate(() => window.__game.townPanel?.id === 'shelter'), 'shelter should open its panel');
+  };
+  const driver = townDriver(page, 'keyboard', false);
+  for (const [title, expected] of [['Supplies', 'hubShop'], ['Skill Tree', 'skillTree'], ['Stash', 'hubStash'], ['Achievements', 'hubAchievements']]) {
+    await openShelter();
+    if (expected === 'hubShop') await shot(page, 'shelter');
+    await driver.choose(title);
+    check((await state(page)) === expected, `shelter ${title} should open ${expected}`);
     await shot(page, expected);
     await press(page, 'Escape');
+    check((await state(page)) === 'town', `${expected} should close back to town`);
   }
-  await page.evaluate(() => { window.__game.hubMenuIndex = 0; });
-  await press(page, 'Enter');
+  await driver.fixture('gate', { x: 15, y: 1 });
+  await driver.choose('Descend');
   check((await state(page)) === 'playing', 'start run should enter the dungeon');
   for (const [key, prop] of [['i', 'inventoryOpen'], ['p', 'statsOpen'], ['m', 'mapOpen']]) {
     await press(page, key);
@@ -210,7 +495,7 @@ const decide = (page) => page.evaluate(() => {
         for (const n of nodes) {
           if (canInvestSkill(ck, n.id, inv)) {
             investSkill(ck, n.id, inv); g.saveData.skillInvestments[ck] = inv; g.saveData.skillPoints[ck]--;
-            g.treePassiveEffects = resolvePassiveEffects(ck, inv);
+            refreshPassiveEffects(g);
             const saved = Object.fromEntries((g.player.treeActiveSkills || []).map(s => [s.id, s.currentCooldown || 0]));
             g.player.treeActiveSkills = createTreeActiveSkills(ck, inv, saved);
             updateActiveSkills(g.player);
@@ -246,13 +531,19 @@ const decide = (page) => page.evaluate(() => {
   const rowsAt = () => page.evaluate(() => window.__game.ui.regions.filter(r => typeof r.action === 'function').map(r => ({ x: r.x + 10, y: r.y + r.h / 2 })));
   await tapLabel('Start Run');
   check((await state(page)) === 'town', 'touch: start run reaches town');
-  const shelter = await page.evaluate(() => { const g = window.__game; const { sx, sy } = g.camera.tileToScreen(15, 15); return { x: sx + 8, y: sy + 8 }; });
-  await tap(shelter.x, shelter.y);
-  for (let i = 0; i < 60 && (await state(page)) === 'town'; i++) await page.waitForTimeout(50);
-  check((await state(page)) === 'hubMenu', 'touch: tapping the shelter walks in and opens the hub');
-  const hubRows = await rowsAt();
-  await tap(hubRows[0].x, hubRows[0].y);
-  check((await state(page)) === 'playing', 'touch: hub start run');
+  await frames(page, 6);
+  await shot(page, 'phone-intro');
+  for (let i = 0; i < 8 && (await page.evaluate(() => !!window.__game.townPanel)); i++) await tap(195, 754);
+  check(await page.evaluate(() => !window.__game.townPanel), 'touch: the intro can be tapped through');
+  await shot(page, 'phone-town');
+  const driver = townDriver(page, 'touch', true);
+  await tap(...await page.evaluate(() => { const c = window.__game.camera; const p = c.tileToScreen(15, 15); return [p.sx + c.tileSize / 2, p.sy + c.tileSize / 2]; }));
+  await driver.wait(() => window.__game.townPanel?.id === 'shelter', null, 'tapping the shelter walks in and opens it');
+  await shot(page, 'phone-shelter');
+  await press(page, 'Escape');
+  await driver.fixture('gate', { x: 15, y: 1 });
+  await driver.choose('Descend');
+  check((await state(page)) === 'playing', 'touch: the gate starts a run');
   await shot(page, 'phone-floor1');
   const target = await page.evaluate(() => { const g = window.__game; const room = g.map.rooms.find(r => r.type === 'start'); const { sx, sy } = g.camera.tileToScreen(room.x, room.y); return { tx: room.x, ty: room.y, x: sx + 8, y: sy + 8 }; });
   const startTurn = await page.evaluate(() => window.__game.turnCount);
@@ -274,6 +565,23 @@ const decide = (page) => page.evaluate(() => {
   const pauseRows = await rowsAt();
   await tap(pauseRows[0].x, pauseRows[0].y);
   check((await state(page)) === 'playing', 'touch: resume');
+  await ctx.close();
+}
+
+// --- 3. the town, by keyboard and by touch on a phone ---
+for (const [label, options, touch] of [
+  ['keyboard', { viewport: { width: 1280, height: 800 } }, false],
+  ['touch', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, true],
+]) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  watch(page, `town-${label}`);
+  await page.goto(base);
+  await page.waitForFunction(() => window.__game && window.__game.state !== 'init');
+  await page.evaluate(() => window.__game.enterTown());
+  await frames(page, 6);
+  if (await page.evaluate(() => !!window.__game.townPanel)) await press(page, 'Escape');
+  await townFlow(page, `town-${label}`, touch);
   await ctx.close();
 }
 

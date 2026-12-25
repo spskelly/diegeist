@@ -821,18 +821,30 @@ export function tapTown(game, sx, sy) {
   }
 
   const town = getTown(game.saveData);
-  // figures and roofs rise above their tile, so the tile below counts too
-  const villager = (game.townVillagers || []).find(v => v.x === x && (v.y === y || v.y === y + 1));
-  const building = townBuildingAt(town, x, y) || townBuildingAt(town, x, y + 1)
-    || town.buildings.find(b => getDoorstep(b).x === x && getDoorstep(b).y === y);
   const tile = game.townMap.getTile(x, y);
-  let target = null;
-  if (villager) target = { kind: 'villager', id: villager.id };
-  else if (building) target = { kind: 'building', type: building.type };
-  else if (tile === TILE.SHELTER || tile === TILE.SHELTER_ENTRANCE || (x >= SHELTER_POS.x && x < SHELTER_POS.x + 2 && y === SHELTER_POS.y - 1)) target = { kind: 'shelter' };
-  else if (x === BEACON_POS.x && (y === BEACON_POS.y || y === BEACON_POS.y - 1)) target = { kind: 'beacon' };
-  else if (tile === TILE.DUNGEON_GATE || tile === TILE.GATE_WALL) target = { kind: 'gate' };
-  else if (tile === TILE.BRIDGE_BROKEN) target = { kind: 'bridge' };
+  const villagerAt = (vy) => (game.townVillagers || []).find(v => v.x === x && v.y === vy);
+  const asVillager = (v) => (v ? { kind: 'villager', id: v.id } : null);
+  const asBuilding = (b) => (b ? { kind: 'building', type: b.type } : null);
+  const fixture = () => {
+    if (tile === TILE.SHELTER || tile === TILE.SHELTER_ENTRANCE) return { kind: 'shelter' };
+    if (x === BEACON_POS.x && y === BEACON_POS.y) return { kind: 'beacon' };
+    if (tile === TILE.DUNGEON_GATE || tile === TILE.GATE_WALL) return { kind: 'gate' };
+    if (tile === TILE.BRIDGE_BROKEN) return { kind: 'bridge' };
+    return null;
+  };
+  // figures and roofs rise above their tile, so the tile below counts too, but
+  // only after everything that really stands on the tapped tile
+  const overhang = () => {
+    if (x >= SHELTER_POS.x && x < SHELTER_POS.x + 2 && y === SHELTER_POS.y - 1) return { kind: 'shelter' };
+    if (x === BEACON_POS.x && y === BEACON_POS.y - 1) return { kind: 'beacon' };
+    return null;
+  };
+  const target = asVillager(villagerAt(y))
+    || asBuilding(townBuildingAt(town, x, y) || town.buildings.find(b => getDoorstep(b).x === x && getDoorstep(b).y === y))
+    || fixture()
+    || asVillager(villagerAt(y + 1))
+    || asBuilding(townBuildingAt(town, x, y + 1))
+    || overhang();
 
   if (target) travelToTownTarget(game, target);
   else if (townWalkable(game.townMap, x, y)) {

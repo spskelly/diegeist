@@ -23,6 +23,7 @@ const KEY_MAP = {
   '3':        { type: 'belt', slot: 2 },
   '4':        { type: 'belt', slot: 3 },
   b:          { type: 'build' },
+  l:          { type: 'ledger' },
   Enter:      { type: 'inventoryConfirm' },
   z:          { type: 'inventoryConfirm' },
   x:          { type: 'inventoryDrop' },

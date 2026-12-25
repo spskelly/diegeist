@@ -3,6 +3,10 @@ import { mapKeyToAction, classifyPointerGesture, SWIPE_MIN_DISTANCE } from '../s
 import { findRegion, registerRegion, clearRegions, rowSelectAction, rowConfirmAction } from '../src/ui.js';
 
 describe('mapKeyToAction', () => {
+  it('gives the keyboard the same Build and Ledger buttons touch has', () => {
+    expect(mapKeyToAction('b')).toEqual({ type: 'build' });
+    expect(mapKeyToAction('l')).toEqual({ type: 'ledger' });
+  });
   it('maps arrow keys to movement', () => {
     expect(mapKeyToAction('ArrowUp')).toEqual({ type: 'move', dx: 0, dy: -1 });
     expect(mapKeyToAction('ArrowDown')).toEqual({ type: 'move', dx: 0, dy: 1 });

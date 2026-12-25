@@ -309,6 +309,45 @@ describe('build mode', () => {
   });
 });
 
+describe('taps where figures and buildings overlap', () => {
+  // 2026-12-25 phone playtest: Sable stood in front of the Shrine and Sable's head
+  // covered one of its tiles, so tapping the Shrine started a conversation.
+  const setup = () => {
+    const save = richSave();
+    rescueVillager(save, 'kael');
+    expect(placeBuilding(save, 'forge', 8, 12).ok).toBe(true);
+    const game = entered(save);
+    const forge = getTown(save).buildings[0];
+    const at = (x, y) => {
+      const p = game.camera.tileToScreen(x, y);
+      return [p.sx + game.camera.tileSize / 2, p.sy + game.camera.tileSize / 2];
+    };
+    const aim = (x, y) => { game.townTravel = null; game.townPanel = null; tapTown(game, ...at(x, y)); return game.townTravel?.then ?? null; };
+    return { game, forge, door: getDoorstep(forge), aim, kael: game.townVillagers.find(v => v.id === 'kael') };
+  };
+  it('a building tile wins over the head of a villager standing below it', () => {
+    const { forge, door, aim, kael } = setup();
+    const x = door.x === forge.x ? forge.x + 1 : forge.x;
+    Object.assign(kael, { x, y: door.y });
+    expect(aim(x, door.y - 1)).toEqual({ kind: 'building', type: 'forge' });
+    expect(aim(x, door.y)).toEqual({ kind: 'villager', id: 'kael' });
+  });
+  it('a doorstep and the shelter win over a head too', () => {
+    const { door, aim, kael } = setup();
+    Object.assign(kael, { x: door.x, y: door.y + 1 });
+    expect(aim(door.x, door.y)).toEqual({ kind: 'building', type: 'forge' });
+    Object.assign(kael, { x: SHELTER_ENTRANCE_POS.x, y: SHELTER_ENTRANCE_POS.y + 1 });
+    expect(aim(SHELTER_ENTRANCE_POS.x, SHELTER_ENTRANCE_POS.y)).toEqual({ kind: 'shelter' });
+  });
+  it('a head over open ground still counts as the villager, and wins over a roof', () => {
+    const { forge, aim, kael } = setup();
+    Object.assign(kael, { x: 13, y: 19 });
+    expect(aim(13, 18)).toEqual({ kind: 'villager', id: 'kael' });
+    Object.assign(kael, { x: forge.x, y: forge.y - 1 });
+    expect(aim(forge.x, forge.y - 1)).toEqual({ kind: 'villager', id: 'kael' });
+  });
+});
+
 describe('signals and the gate', () => {
   it('a dirty flag saves and resyncs the queued loadout', () => {
     const game = entered();
