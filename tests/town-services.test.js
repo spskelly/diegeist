@@ -142,7 +142,7 @@ describe('computeTownRunEffects', () => {
     town.tomes = { known: ['keen_eye', 'light_step'], slotted: ['warded', 'keen_eye', 'light_step', 'junk'] };
     town.prep.blessings = ['ember', 'bark', 'junk'];
     const fx = computeTownRunEffects(save);
-    expect(fx.crit_bonus).toBeCloseTo(0.06);
+    expect(fx.crit_bonus).toBeCloseTo(0.06 * getOutputMultiplier(save, 'library'));
     expect(fx.dodge_bonus).toBe(0);
     expect(fx.magic_resistance).toBe(0);
     expect(fx.damage_bonus).toBeCloseTo(0.1 * 1.5 * getOutputMultiplier(save, 'shrine'));
@@ -685,11 +685,11 @@ describe('income and settleReturn', () => {
     expect(getTownIncome(save, 0).timber).toBe(0);
     expect(getTownIncome(save, -2).timber).toBe(0);
     expect(getTownIncome(save, NaN).stone).toBe(0);
-    expect(getTownIncome(save, 1).timber).toBe(Math.round(3 * farm / 3));
-    expect(getTownIncome(save, 3).stone).toBe(Math.round(8 * mine));
+    expect(getTownIncome(save, 1).timber).toBe(Math.round(2 * farm / 3));
+    expect(getTownIncome(save, 3).stone).toBe(Math.round(5 * mine));
     expect(getTownIncome(save, 99)).toEqual(getTownIncome(save, 3));
-    // 5 stone at half output is 2.5, which must round up
-    expect(getTownIncome(makeSave({ mine: 2 }), 1.5).stone).toBeGreaterThanOrEqual(3);
+    // 3 stone at half output is 1.5, which must round up
+    expect(getTownIncome(makeSave({ mine: 2 }), 1.5).stone).toBeGreaterThanOrEqual(2);
   });
 
   it('pays, records deeds, clears prep, rerolls and reports', () => {
@@ -707,8 +707,9 @@ describe('income and settleReturn', () => {
     expect(report.floors).toBe(3);
     expect(report.income.stone).toBe(stone);
     expect(report.bounties.map(b => b.id)).toEqual(['cull', 'big_game']);
-    expect(save.currency).toBe(Math.round(40 * mult) + Math.round(50 * mult));
-    expect(save.materials.stone).toBe(stone + Math.round(6 * mult));
+    // the unpacked bomb is paid back on top (2026-12-25 rules review, L5)
+    expect(save.currency).toBe(Math.round(40 * mult) + Math.round(50 * mult) + BREW_DEFS.bomb.essence);
+    expect(save.materials.stone).toBe(stone + Math.round(6 * mult) + BREW_DEFS.bomb.cost.stone);
     expect(report.arrivals).toEqual(['grist']);
     expect(Array.isArray(report.gifts)).toBe(true);
     expect(report.restorationAfter).toBeGreaterThanOrEqual(0);
@@ -740,7 +741,7 @@ describe('income and settleReturn', () => {
     const run = (unlocked, selected, cause) => {
       const save = makeSave();
       getTown(save).rank = { unlocked, selected };
-      settleReturn(save, summary({ causeOfDeath: cause, floorsReached: 10 }), null, seeded(9));
+      settleReturn(save, summary({ rank: selected, causeOfDeath: cause, floorsReached: 10 }), null, seeded(9));
       return getTown(save).rank.unlocked;
     };
     expect(run(1, 1, 'Victory')).toBe(2);

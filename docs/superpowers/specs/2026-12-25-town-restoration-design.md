@@ -42,6 +42,7 @@ bottom of the dungeon wanted something to stay. Its pieces are held in **echoes*
 - **Restoration percent replaces Town Level** and dungeon tiers. The 10-floor run stays.
 - **Per-item and per-building price curves, never global.** Rogue Legacy's global rise is its most
   common complaint. The **beacon** is the endless sink so materials never go dead.
+- Numbers and the evidence for them live in `docs/town-tuning.md`.
 - **Farm and mine income scales with floors reached** (`min(1, floorsReached / 3)`), so instant
   suicide runs do not farm it.
 - **Secondary materials drop from rank 1.** Otherwise early stone is impossible and the town stalls.
@@ -108,7 +109,19 @@ Imports: single `import { a, b } from './x.js';` statements ending in `;`, no al
 - `previewPlacement(save, type, x, y, { ignoreId })` -> `[{ villagerId, wish, before, after }]` for
   every rescued villager's placement wish that is affected or belongs to `type`.
 - `getEffectiveLevel(save, type)`: 0 unbuilt; capped at 1 when the villager is missing.
-- `getOutputMultiplier(save, type)`: `1 + 0.1 * metCount`.
+- `getOutputMultiplier(save, type)`: `1 + 0.1 * metCount`. What it raises:
+
+| building | each wish that holds |
+|---|---|
+| farm, mine | +10% income (farm also max HP) |
+| watchtower | +10% of the floor mapped share |
+| barracks | +10% drill damage and bounty pay |
+| tavern | +10% rumor rewards |
+| shrine | +10% blessing strength |
+| forge | 10% off temper and ascend essence |
+| apothecary | +10% potion healing |
+| library | +10% tome effects |
+| market | 10% off stock rolled afterwards |
 - `getRestoration(save)` -> `{ percent, residents, buildings, levels, wishes, lore }` where each part
   is `{ have, total }`. percent = floor(100 * weighted mean): residents 20, buildings 20, levels 20,
   wishes 30, lore 10.

@@ -21,6 +21,7 @@ export const SOURCE_ORDER = [
   'ai.js',
   'dungeon-gen.js',
   'items.js',
+  'run-snapshot.js',
   'inventory.js',
   'skills.js',
   'progression.js',

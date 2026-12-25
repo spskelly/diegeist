@@ -218,9 +218,9 @@ const FIGHTER_TREE = [
       { skillId: 'fighter_tactical_advance', minRank: 1 },
     ],
     skillType: 'passive', cooldown: null,
-    description: 'Companions deal +30% damage and gain +20% HP. (No companions yet.)',
+    description: '+10% damage with every attack and +10% max HP.',
     effectPerRank: [
-      { type: 'companion_buff', damageBonus: 0.30, hpBonus: 0.20 },
+      { type: 'rally', value: 1.10 },
     ],
   },
 ];
@@ -652,7 +652,6 @@ export function resolvePassiveEffects(classKey, investments) {
     passive_absorb: 0,
     counterspell_chance: 0,
     ambush_damage: 0,
-    companion_buff: null,
     tactical_advance: 0,
     salvage: 0,
     overcharge: null,
@@ -660,6 +659,7 @@ export function resolvePassiveEffects(classKey, investments) {
   };
 
   const tree = getClassSkillTree(classKey);
+  let rally = 1;
   for (const node of tree) {
     const rank = investments[node.id] || 0;
     if (rank === 0) continue;
@@ -752,8 +752,8 @@ export function resolvePassiveEffects(classKey, investments) {
       case 'ambush_damage':
         effects.ambush_damage = effect.value;
         break;
-      case 'companion_buff':
-        effects.companion_buff = effect;
+      case 'rally':
+        rally = effect.value;
         break;
       case 'tactical_advance':
         effects.tactical_advance = effect.value;
@@ -769,6 +769,11 @@ export function resolvePassiveEffects(classKey, investments) {
         if (effect.cooldownReduction) effects.cooldown_reduction += effect.cooldownReduction;
         break;
     }
+  }
+
+  // applied last so it stacks with the class damage and HP skills
+  for (const key of ['melee_damage_mult', 'ranged_damage_mult', 'magic_damage_mult', 'max_hp_mult']) {
+    effects[key] = (effects[key] ?? 1) * rally;
   }
 
   return effects;

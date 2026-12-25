@@ -12,6 +12,7 @@ import {
   useBeltSlot,
   refillBeltSlotWithMatchingConsumable
 } from './inventory.js';
+import { getAchievementBonuses } from './progression.js';
 import { assignSkillToSlot, canUseSkill, syncClassSkillCooldown, updateActiveSkills, useSkill } from './skills.js';
 import { generateItem, generateConsumable } from './items.js';
 import { rollMaterialDrop, getBossKillMaterials, MATERIAL_COLORS, BIOME_MATERIALS } from './resources.js';
@@ -83,6 +84,9 @@ export function resolveCombat(game, attacker, defender, options) {
       game.messageLog.add(`Ambush! The ${defender.name} never saw you coming.`, game.turnCount, '#ffd86b');
     }
     if (defender.type === 'enemy') defender.alerted = true;
+    if (game.floorNumber <= 2) {
+      options.damageMultiplier = (options.damageMultiplier || 1) * getAchievementBonuses(game.saveData, attacker.playerClass).earlyDamage;
+    }
   }
 
   try {
@@ -145,7 +149,7 @@ export function handlePickupAction(game) {
   addFloatingText(game, x, y, item.name, getRarityColor(item.rarity, '#d6dce3'), 1050);
   if (game.audio) game.audio.itemPickup();
 
-  if (item.slot && autoEquipIfSlotEmpty(game.player, item.id)) {
+  if (item.slot && autoEquipIfSlotEmpty(game.player, item)) {
     updateActiveSkills(game.player);
     recalcPlayerMaxHp(game);
     game.messageLog.add(`${item.name} auto-equipped to ${formatSlotName(item.slot)}.`, game.turnCount);
@@ -155,10 +159,9 @@ export function handlePickupAction(game) {
 
   if (item.type === 'consumable') {
     // a stackable pickup may have merged into an existing stack; only loose items get a belt slot
-    const stillLoose = game.player.inventory.some(i => i.id === item.id);
+    const stillLoose = game.player.inventory.includes(item);
     const freeBeltSlot = game.player.belt.findIndex(s => s === null);
-    if (stillLoose && freeBeltSlot !== -1) {
-      assignToBelt(game.player, item.id, freeBeltSlot);
+    if (stillLoose && freeBeltSlot !== -1 && onBeltSlot(game.player, freeBeltSlot, s => assignToBelt(game.player, item, s))) {
       game.messageLog.add(`${item.name} assigned to belt slot ${freeBeltSlot + 1}.`, game.turnCount);
     } else if (!stillLoose) {
       game.messageLog.add(`${item.name} added to your stack.`, game.turnCount);
@@ -246,7 +249,7 @@ export function tryAssignSelectedInventoryItemToBelt(game, slot = null) {
 
   let beltSlot = Number.isInteger(slot) ? slot : game.player.belt.findIndex(s => s === null);
   if (beltSlot === -1) beltSlot = 0;
-  if (!onBeltSlot(game.player, beltSlot, s => assignToBelt(game.player, item.id, s))) return false;
+  if (!onBeltSlot(game.player, beltSlot, s => assignToBelt(game.player, item, s))) return false;
 
   game.messageLog.add(`${item.name} assigned to belt slot ${beltSlot + 1}.`, game.turnCount);
   clampInventoryCursor(game);
@@ -311,7 +314,7 @@ export function handleInventoryOverlayAction(game, action) {
         game.messageLog.add(`${item.name} cannot be equipped.`, game.turnCount);
         return;
       }
-      if (equipItem(game.player, item.id)) {
+      if (equipItem(game.player, item)) {
         updateActiveSkills(game.player);
         recalcPlayerMaxHp(game);
         game.messageLog.add(`You equip ${item.name}.`, game.turnCount);
@@ -327,7 +330,7 @@ export function handleInventoryOverlayAction(game, action) {
     }
 
     if (action.type === 'inventoryDrop') {
-      const removed = removeFromInventory(game.player, item.id);
+      const removed = removeFromInventory(game.player, item);
       if (removed) {
         if (!trySalvage(game, removed)) dropItemAtPlayer(game, removed);
         clampInventoryCursor(game);
@@ -375,12 +378,13 @@ export function handleInventoryOverlayAction(game, action) {
 // salvage (archer tree): dropped gear turns into the biome's primary material
 export function trySalvage(game, item) {
   const perItem = game.treePassiveEffects?.salvage || 0;
-  if (perItem <= 0 || !item || item.type === 'consumable' || !game.runMaterials) return false;
+  if (perItem <= 0 || !item || item.waypoint || item.type === 'consumable' || !game.runMaterials) return false;
   const biome = getBiome(game.floorNumber);
   const type = (BIOME_MATERIALS[biome] || BIOME_MATERIALS.wilds).primary;
-  game.runMaterials[type] += perItem;
-  game.messageLog.add(`You salvage ${item.name} for +${perItem} ${type}.`, game.turnCount, MATERIAL_COLORS[type]);
-  addFloatingText(game, game.player.position.x, game.player.position.y, `+${perItem} ${type}`, MATERIAL_COLORS[type], 900);
+  const gained = applyMaterialBonus(game, perItem);
+  game.runMaterials[type] += gained;
+  game.messageLog.add(`You salvage ${item.name} for +${gained} ${type}.`, game.turnCount, MATERIAL_COLORS[type]);
+  addFloatingText(game, game.player.position.x, game.player.position.y, `+${gained} ${type}`, MATERIAL_COLORS[type], 900);
   return true;
 }
 

@@ -16,6 +16,8 @@ export const BIOME_MATERIALS = {
 };
 
 const BASE_DROP_CHANCE = 0.40;
+// the upper floors turn up a little stone and iron at any rank, or a new player never sees either
+export const SCRAP_CHANCE = { wilds: { stone: 0.22, iron: 0.12 } };
 const BASE_QTY_MIN = 1;
 const BASE_QTY_MAX = 2;
 const QTY_RANK_SCALE = 0.35;
@@ -57,8 +59,11 @@ export function rollMaterialDrop(biome, rank = 1, opts = {}) {
   }
   if (rank >= 1 && type === biomeMats.primary) {
     const secondaryRoll = opts.forceSecondaryRoll ?? Math.random();
-    if (secondaryRoll < SECONDARY_CHANCE) {
+    const scrap = SCRAP_CHANCE[biome];
+    if (secondaryRoll < (scrap?.stone ?? SECONDARY_CHANCE)) {
       type = biomeMats.secondary;
+    } else if (scrap && secondaryRoll < scrap.stone + scrap.iron) {
+      type = 'iron';
     }
   }
 
@@ -69,6 +74,13 @@ export function rollMaterialDrop(biome, rank = 1, opts = {}) {
   const quantity = scaledMin + Math.floor(qtyRoll * (scaledMax - scaledMin + 1));
 
   return { type, quantity };
+}
+
+// what clearing an upper floor turns up besides its main material
+const FLOOR_CLEAR_SCRAP = { wilds: { timber: 3, stone: 3, iron: 3 } };
+
+export function getFloorClearScrap(biome) {
+  return { ...FLOOR_CLEAR_SCRAP[biome] };
 }
 
 export function getFloorClearMaterials(biome, rank = 1, qtyRoll = null) {

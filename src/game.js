@@ -33,6 +33,7 @@ import {
   getItemSellValue,
   getStashPaneItems,
 } from './game-utils.js';
+import { withGiftEssence } from './town-services.js';
 
 // game-save.js — save/load & run lifecycle
 import {
@@ -229,7 +230,7 @@ export class Game {
 
   refreshHubShop() {
     if (!this.hubShop) this.hubShop = new HubShop();
-    this.hubShop.generate(this.saveData?.shopPurchases || []);
+    this.hubShop.generate(this.saveData?.shopPurchases || [], this.saveData);
     this.hubShopCursor = 0;
   }
 
@@ -238,14 +239,16 @@ export class Game {
   }
 
   captureRunItemsForHub(victory = false) {
+    // borrowed deep-start gear stays behind
+    const keepable = item => item && item.type !== 'consumable' && !item.waypoint;
     const sourceItems = [];
     if (this.player) {
       for (const item of this.player.inventory) {
-        if (item.type === 'consumable') continue;
+        if (!keepable(item)) continue;
         sourceItems.push(cloneItem(item));
       }
       for (const item of Object.values(this.player.equipment)) {
-        if (item) sourceItems.push(cloneItem(item));
+        if (keepable(item)) sourceItems.push(cloneItem(item));
       }
     }
     this.hubRunCarryover = sourceItems;
@@ -616,7 +619,7 @@ export class Game {
       if (this.hubStashPane === 'stash') {
         if (!this.saveData.stash || this.saveData.stash.length === 0) return;
         const idx = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));
-        const removed = this.saveData.removeFromStash(this.saveData.stash[idx].id);
+        const removed = this.saveData.removeFromStash(this.saveData.stash[idx]);
         if (!removed) return;
         if (this.pendingStashLoadoutItem) {
           this.saveData.addToStash(this.pendingStashLoadoutItem);
@@ -669,8 +672,8 @@ export class Game {
       } else if (this.hubStashPane === 'stash' && this.saveData.stash && this.saveData.stash.length > 0) {
         const idx = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));
         const item = this.saveData.stash[idx];
-        const value = getItemSellValue(item);
-        this.saveData.removeFromStash(item.id);
+        const value = withGiftEssence(this.saveData, getItemSellValue(item));
+        this.saveData.removeFromStash(item);
         this.saveData.currency = (this.saveData.currency || 0) + value;
         this.hubNotice = `Sold ${item.name} for ${value} essence.`;
         this.hubStashCursor = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));

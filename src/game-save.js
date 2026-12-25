@@ -10,13 +10,14 @@ import { SKILL_SLOT_COUNT, BIOME_THEMES, getBiome } from './constants.js';
 import { updateActiveSkills } from './skills.js';
 import { addToInventory, autoEquipIfSlotEmpty, assignToBelt } from './inventory.js';
 import { createStarterWeapon, createRecallDraught, generateItem, CONSUMABLE_TYPES } from './items.js';
-import { persistSaveData } from './progression.js';
+import { persistSaveData, getAchievementBonuses } from './progression.js';
 import { createEmptyMaterials, scaleMaterials } from './resources.js';
 import { createTreeActiveSkills } from './skill-tree.js';
 import { BREW_DEFS } from './town-data.js';
 import { markTownHint, getTown, getUnlockedWaypoints } from './town-state.js';
 import { computeTownRunEffects, settleReturn } from './town-services.js';
-import { closePortal, secureFollowers, loseFollowers, setFollowers } from './echoes.js';
+import { closePortal, abandonStoredRun, secureFollowers, loseFollowers, setFollowers } from './echoes.js';
+import { readStoredRun, writeStoredRun, removeStoredRun } from './run-snapshot.js';
 import { cloneItem, clearCombatVfx, persistLastClassSelection, syncMilestoneAchievements, recalcPlayerMaxHp, refreshPassiveEffects, getFovRadius, getEntityStatsWithEquipment, createRunTallies, onBeltSlot } from './game-utils.js';
 
 function serializeItemSkill(skill) {
@@ -66,6 +67,7 @@ export function serializeEntity(entity) {
     bossTurnCounter: entity.bossTurnCounter || 0,
     alerted: entity.alerted || false,
     hidden: entity.hidden ?? null,
+    damageTaken: entity.damageTaken || 0,
   };
 }
 
@@ -83,6 +85,7 @@ export function deserializeEntity(data) {
   });
   entity.hp = data.hp;
   entity.energy = data.energy;
+  entity.damageTaken = data.damageTaken || 0;
   entity.equipment = {};
   for (const [slot, item] of Object.entries(data.equipment)) {
     entity.equipment[slot] = item ? { ...item, skill: serializeItemSkill(item.skill) } : null;
@@ -119,24 +122,15 @@ export function deserializeEntity(data) {
 }
 
 export function readRunSnapshot() {
-  const raw = localStorage.getItem('diegeist.run.v1');
-  if (!raw) return null;
-  // a damaged snapshot is treated as no snapshot
-  try {
-    const snapshot = JSON.parse(raw);
-    const whole = snapshot?.player?.position && snapshot.map?.tiles && Array.isArray(snapshot.map.entities);
-    return whole ? snapshot : null;
-  } catch (_e) {
-    return null;
-  }
+  return readStoredRun();
 }
 
 export function writeRunSnapshot(snapshot) {
-  localStorage.setItem('diegeist.run.v1', JSON.stringify(snapshot));
+  writeStoredRun(snapshot);
 }
 
 export function removeRunSnapshot() {
-  localStorage.removeItem('diegeist.run.v1');
+  removeStoredRun();
 }
 
 export function saveRunState(game, { portal = false } = {}) {
@@ -171,11 +165,15 @@ export function saveRunState(game, { portal = false } = {}) {
     messageLog: game.messageLog.messages.slice(),
   };
   writeRunSnapshot(snapshot);
+  // a stored run is safe from a reload, so there is nothing to hand back
+  if (game.saveData && getTown(game.saveData).launch) {
+    getTown(game.saveData).launch = null;
+    persistSaveData(game.saveData);
+  }
 }
 
 export function loadRunState(game) {
   const snapshot = readRunSnapshot();
-  removeRunSnapshot();
   if (!snapshot) return false;
 
   // Rebuild map
@@ -245,23 +243,28 @@ export function loadRunState(game) {
   game._currentAmbientBiome = getBiome(game.floorNumber);
   game.travel = null;
   // the way back is used up once the run is live again
-  if (game.saveData && getTown(game.saveData).portal) {
-    getTown(game.saveData).portal = false;
+  if (game.saveData) {
+    const town = getTown(game.saveData);
+    town.portal = false;
+    town.launch = game.runSummary.launch || null;
     persistSaveData(game.saveData);
   }
   game.state = 'playing';
   game.resizeCanvas();
+  // deleted only once the run is live: a failed load must not lose it
+  removeRunSnapshot();
   return true;
 }
 
 export function hasSavedRun() {
-  return localStorage.getItem('diegeist.run.v1') !== null;
+  return readRunSnapshot() !== null;
 }
 
 export function startNewRun(game) {
   // an open portal holds the old run: settle it before anything else
   closePortal(game);
-  // a save-and-quit run is given up once another one starts
+  // a save-and-quit run is given up once another one starts, and settles the same way
+  abandonStoredRun(game);
   removeRunSnapshot();
   const town = game.saveData ? getTown(game.saveData) : null;
   const startAt = town && getUnlockedWaypoints(game.saveData).includes(town.startFloor) ? town.startFloor : 1;
@@ -302,9 +305,27 @@ export function startNewRun(game) {
   game.townCarried = [];
   game.treePassiveEffects = null;
   game.treeRegenCounter = 0;
+  game.runSummary.rank = game.currentRank;
+  recordLaunch(game);
   game.startFloor();
   game.state = 'playing';
   if (game.audio) game.audio.uiClick();
+}
+
+// what the run takes from town, so a run lost to a reload can hand it all back
+function recordLaunch(game) {
+  const save = game.saveData;
+  if (!save) return;
+  const prep = getTown(save).prep;
+  const launch = JSON.parse(JSON.stringify({
+    brews: prep.brews, blessings: prep.blessings, rumor: prep.rumor, bounties: prep.bounties,
+    loadout: game.pendingStashLoadoutItem || null,
+    purchases: save.pendingRunPurchases || [],
+    draughtOwed: getTown(save).draughtOwed,
+  }));
+  game.runSummary.launch = launch;
+  getTown(save).launch = launch;
+  persistSaveData(save);
 }
 
 export function finalizeRun(game, causeOfDeath) {
@@ -436,9 +457,13 @@ export function applyTownPrep(game) {
         luck: getEntityStatsWithEquipment(game.player).LCK,
         context: 'drop',
       });
+      // on loan for this descent only, or starting and quitting would mint gear
+      item.waypoint = true;
       if (addToInventory(game.player, item) && autoEquipIfSlotEmpty(game.player, item.id)) updateActiveSkills(game.player);
     }
   }
+
+  if (skipped > 0) game.messageLog.add('Gear for the deep start is on loan. It cannot be stashed.', game.turnCount, '#e8c27a');
 
   for (let i = 0; i < (game.treePassiveEffects?.starting_potions || 0); i++) {
     packConsumable(game, makeBrewItem('minor_heal'));
@@ -451,14 +476,27 @@ export function applyTownPrep(game) {
     if (!def) continue;
     const wanted = Math.min(Math.floor(count) || 0, def.maxPerRun || 12);
     for (let i = 0; i < wanted; i++) {
-      // whatever does not fit waits in the prep
+      // whatever does not fit is paid back when the run is settled
       if (!packConsumable(game, makeBrewItem(key))) left[key] = (left[key] || 0) + 1;
     }
   }
   prep.brews = left;
+  const unpacked = Object.values(left).reduce((sum, n) => sum + n, 0);
+  if (unpacked > 0) game.messageLog.add(`No room for ${unpacked} of your brews. Their cost comes back when the run ends.`, game.turnCount, '#e8c27a');
+
+  const earned = getAchievementBonuses(game.saveData, game.player.playerClass).unlocks;
+  if (earned.includes('scroll_mapping')) packConsumable(game, makeBrewItem('mapping'));
+  if (earned.includes('rare_starting_gear')) {
+    const item = generateItem({ floorLevel: game.floorNumber, forceRarity: 'rare' });
+    // lent for the descent, like deep-start gear
+    item.waypoint = true;
+    if (addToInventory(game.player, item) && autoEquipIfSlotEmpty(game.player, item)) updateActiveSkills(game.player);
+  }
 
   const hasDraught = [...game.player.belt, ...game.player.inventory].some(i => i?.effect === 'recall');
-  if (game.saveData.runHistory.length === 0 && !hasDraught) packConsumable(game, createRecallDraught());
+  const town = getTown(game.saveData);
+  if ((game.saveData.runHistory.length === 0 || town.draughtOwed) && !hasDraught) packConsumable(game, createRecallDraught());
+  town.draughtOwed = false;
   explainRecall(game);
   persistSaveData(game.saveData);
 }

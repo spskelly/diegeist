@@ -233,7 +233,7 @@ describe('after the first rescue', () => {
   it('one hint at a time, each gone for good once acted on', () => {
     expect(getTownHint(new SaveData())).toBe(null);
     const save = rescued('lena', 'kael');
-    expect(getTownHint(save).text).toMatch(/Farm needs 8 timber.*monsters and cleared floors/i);
+    expect(getTownHint(save).text).toMatch(/Farm needs 6 timber.*monsters and cleared floors/i);
     save.materials.timber = 8;
     expect(getTownHint(save).text).toMatch(/Build.*Farm/);
     markTownHint(save, 'build');
@@ -464,9 +464,9 @@ describe('small wording and flow fixes', () => {
 
   // review 2026-12-25: "400/10" read as progress
   it('cost chips state the price and what you hold', () => {
-    expect(chips(400, 8)).toContain('8 (have 400)');
-    expect(chips(0, 8)).toContain('8 (have 0)');
-    expect(chips(400, 8).some(t => /\d\/\d/.test(t))).toBe(false);
+    expect(chips(400, 6)).toContain('6 (have 400)');
+    expect(chips(0, 6)).toContain('6 (have 0)');
+    expect(chips(400, 6).some(t => /\d\/\d/.test(t))).toBe(false);
   });
 
   it('dialogue names the key on a keyboard and the tap on touch', () => {

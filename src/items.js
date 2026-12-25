@@ -1,6 +1,31 @@
 import { RARITY, EQUIPMENT_SLOTS, STAT_NAMES } from './constants.js';
 
-let nextItemId = 1;
+let itemSerial = 0;
+let itemSession = '';
+
+// unique across page loads: saved items outlive any counter.
+// getRandomValues rather than Math.random so item rolls are not disturbed
+export function newItemId(prefix = 'item') {
+  if (!itemSession) {
+    const salt = globalThis.crypto?.getRandomValues?.(new Uint32Array(1))[0] ?? 0;
+    itemSession = `${Date.now().toString(36)}-${salt.toString(36)}`;
+  }
+  return `${prefix}_${itemSession}_${++itemSerial}`;
+}
+
+// gives every later duplicate a fresh id. nothing is ever dropped
+export function repairItemIds(items, seen = new Set()) {
+  let changed = 0;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    if (typeof item.id !== 'string' || !item.id || seen.has(item.id)) {
+      item.id = newItemId();
+      changed++;
+    }
+    seen.add(item.id);
+  }
+  return changed;
+}
 
 export const ITEM_TEMPLATES = [
   { baseName: 'Sword', slot: 'leftHand', baseType: 'weapon', primaryStat: 'STR', attackType: 'melee' },
@@ -254,7 +279,7 @@ export function generateItem({ floorLevel, luck = 0, context = 'drop', forceRari
   const name = generateName(template, rarity, statBonuses, skill);
 
   return {
-    id: `item_${nextItemId++}`,
+    id: newItemId(),
     name,
     type: template.baseType === 'weapon' ? 'weapon' : template.slot === 'accessory1' || template.slot === 'accessory2' ? 'accessory' : template.baseType,
     rarity,
@@ -281,7 +306,7 @@ export const CONSUMABLE_TYPES = [
 export function generateConsumable(floorLevel) {
   const template = CONSUMABLE_TYPES[Math.floor(Math.random() * CONSUMABLE_TYPES.length)];
   return {
-    id: `item_${nextItemId++}`,
+    id: newItemId(),
     name: template.name,
     type: 'consumable',
     rarity: template.rarity,
@@ -300,7 +325,7 @@ export function generateConsumable(floorLevel) {
 // town brew, never part of the random consumable table
 export function createRecallDraught() {
   return {
-    id: `item_${nextItemId++}`,
+    id: newItemId(),
     name: 'Recall Draught',
     type: 'consumable',
     rarity: 'uncommon',
@@ -321,7 +346,7 @@ export function createStarterWeapon(classKey) {
   if (!template) return null;
 
   return {
-    id: `item_${nextItemId++}`,
+    id: newItemId(),
     name: template.name,
     type: template.type,
     rarity: 'common',

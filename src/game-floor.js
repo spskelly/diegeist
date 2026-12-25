@@ -9,8 +9,8 @@ import { computeFOV } from './fov.js';
 import { Camera } from './camera.js';
 import { Renderer } from './renderer.js';
 import { createTreeActiveSkills } from './skill-tree.js';
-import { persistSaveData } from './progression.js';
-import { getFloorClearMaterials, getBossKillMaterials, MATERIAL_COLORS } from './resources.js';
+import { persistSaveData, getAchievementBonuses } from './progression.js';
+import { getFloorClearMaterials, getFloorClearScrap, getBossKillMaterials, MATERIAL_COLORS } from './resources.js';
 import {
   getEntityStatsWithEquipment,
   syncMilestoneAchievements,
@@ -26,6 +26,8 @@ import {
 } from './game-utils.js';
 import { placeEchoes, secureFollowers } from './echoes.js';
 import { applyStarterLoadout, applyPendingHubLoadout, applyTownPrep } from './game-save.js';
+
+const MAX_ENEMIES_PER_ROOM = 8;
 
 export function getEnemyBaseTemplatesForFloor(floorNumber) {
   const biome = getBiome(floorNumber);
@@ -298,7 +300,9 @@ export function startFloor(game) {
   if (!game.player) {
     const classKey = game.selectedClass;
     const level = game.saveData?.classLevels?.[classKey] || 1;
-    game.player = createPlayer(classKey, startX, startY, game.saveData?.permanentStats || {}, level);
+    const stats = { ...(game.saveData?.permanentStats || {}) };
+    for (const [stat, value] of Object.entries(getAchievementBonuses(game.saveData, classKey).stats)) stats[stat] = (stats[stat] || 0) + value;
+    game.player = createPlayer(classKey, startX, startY, stats, level);
     game.player.floorNumber = game.floorNumber;
     game.runSummary.classKey = game.player.playerClass;
 
@@ -333,7 +337,8 @@ export function startFloor(game) {
   // Spawn enemy groups
   const standardRooms = game.map.rooms.filter(r => r.type === 'standard');
   const floorPressure = Math.floor((game.floorNumber - 1) / 2);
-  const numEnemyGroups = Math.min(12, 3 + floorPressure + Math.floor(Math.random() * 3)) + (game.treePassiveEffects?.extra_enemy_groups || 0);
+  const baseGroups = Math.min(12, 3 + floorPressure + Math.floor(Math.random() * 3));
+  const extraGroups = game.treePassiveEffects?.extra_enemy_groups || 0;
   const rooms = standardRooms.slice().sort(() => Math.random() - 0.5);
   const baseEnemyTemplates = getEnemyBaseTemplatesForFloor(game.floorNumber);
   let enemySerial = 0;
@@ -389,8 +394,13 @@ export function startFloor(game) {
     { dx: -1, dy: -1 }, { dx: 1, dy: -1 }, { dx: -1, dy: 1 }, { dx: 1, dy: 1 },
   ];
 
-  for (let i = 0; i < numEnemyGroups && i < rooms.length; i++) {
-    const room = rooms[i];
+  // one group per room at first. extra groups double up, or a deep floor would swallow them
+  const groupCount = Math.min(baseGroups, rooms.length) + extraGroups;
+  const roomIsFull = room => game.map.entities.filter(e => e.type === 'enemy' && isInRoom(room, e.position.x, e.position.y)).length >= MAX_ENEMIES_PER_ROOM;
+
+  for (let i = 0; i < groupCount && rooms.length > 0; i++) {
+    const room = rooms[i % rooms.length];
+    if (roomIsFull(room)) continue;
     const enemyType = chooseWeightedEnemyTemplate(baseEnemyTemplates);
     const anchor = pickOpenTileInRoom(room);
     if (!anchor) continue;
@@ -405,7 +415,7 @@ export function startFloor(game) {
     let spawned = 1;
     let attempts = 0;
 
-    while (spawned < packSize && attempts < 20) {
+    while (spawned < packSize && attempts < 20 && !roomIsFull(room)) {
       attempts++;
       const origin = packTiles[Math.floor(Math.random() * packTiles.length)];
       const offsets = packOffsets.slice().sort(() => Math.random() - 0.5);
@@ -503,6 +513,11 @@ export function handleFloorTransition(game) {
   floorMats.quantity = applyMaterialBonus(game, floorMats.quantity);
   game.runMaterials[floorMats.type] += floorMats.quantity;
   game.messageLog.add(`Floor clear: +${floorMats.quantity} ${floorMats.type}`, game.turnCount, MATERIAL_COLORS[floorMats.type]);
+  for (const [type, qty] of Object.entries(getFloorClearScrap(floorBiome))) {
+    const found = applyMaterialBonus(game, qty);
+    game.runMaterials[type] += found;
+    game.messageLog.add(`Scrap: +${found} ${type}`, game.turnCount, MATERIAL_COLORS[type]);
+  }
 
   // Floor clear XP bonus
   const floorClearXP = getEnemyXP(game, { isFloorBoss: false, isElite: false }) * 5;

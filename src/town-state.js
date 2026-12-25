@@ -54,6 +54,8 @@ export function createTownState() {
     offers: { rumors: [], bounties: [], market: [] },
     homecoming: null,
     portal: false,
+    launch: null,
+    draughtOwed: false,
     // story beats already played, and how the last run ended (villagers react to it)
     shown: { intro: false, milestones: [] },
     hints: [],
@@ -202,6 +204,8 @@ export function normalizeTownState(raw) {
   normalizeChoices(raw, town);
   town.homecoming = isRecord(raw.homecoming) ? raw.homecoming : null;
   town.portal = raw.portal === true;
+  town.launch = isRecord(raw.launch) ? raw.launch : null;
+  town.draughtOwed = raw.draughtOwed === true;
   town.shown.intro = raw.shown?.intro === true;
   town.shown.milestones = [25, 50, 75, 100].filter(step => asList(raw.shown?.milestones).includes(step));
   town.hints = TOWN_HINTS.filter(id => asList(raw.hints).includes(id));

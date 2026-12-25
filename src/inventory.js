@@ -23,14 +23,21 @@ export function addToInventory(entity, item) {
   return true;
 }
 
-export function removeFromInventory(entity, itemId) {
-  const idx = entity.inventory.findIndex(i => i.id === itemId);
+// takes the item itself or its id. the item wins, so the row acted on is the row changed
+function inventoryIndex(entity, ref) {
+  const held = entity.inventory.indexOf(ref);
+  if (held !== -1) return held;
+  return typeof ref === 'string' ? entity.inventory.findIndex(i => i.id === ref) : -1;
+}
+
+export function removeFromInventory(entity, itemRef) {
+  const idx = inventoryIndex(entity, itemRef);
   if (idx === -1) return null;
   return entity.inventory.splice(idx, 1)[0];
 }
 
-export function equipItem(entity, itemId) {
-  const sourceIndex = entity.inventory.findIndex(i => i.id === itemId);
+export function equipItem(entity, itemRef) {
+  const sourceIndex = inventoryIndex(entity, itemRef);
   if (sourceIndex === -1) return false;
   const item = entity.inventory[sourceIndex];
   if (!item || !item.slot) return false;
@@ -47,11 +54,11 @@ export function equipItem(entity, itemId) {
   return true;
 }
 
-export function autoEquipIfSlotEmpty(entity, itemId) {
-  const item = entity.inventory.find(i => i.id === itemId);
+export function autoEquipIfSlotEmpty(entity, itemRef) {
+  const item = entity.inventory[inventoryIndex(entity, itemRef)];
   if (!item || !item.slot) return false;
   if (entity.equipment[item.slot]) return false;
-  return equipItem(entity, itemId);
+  return equipItem(entity, item);
 }
 
 export function unequipItem(entity, slot) {
@@ -77,9 +84,9 @@ export function getEquippedStats(entity) {
   return bonuses;
 }
 
-export function assignToBelt(entity, itemId, beltSlot) {
+export function assignToBelt(entity, itemRef, beltSlot) {
   if (beltSlot < 0 || beltSlot > 2) return false;
-  const item = entity.inventory.find(i => i.id === itemId);
+  const item = entity.inventory[inventoryIndex(entity, itemRef)];
   if (!item || item.type !== 'consumable') return false;
 
   // Remove from inventory

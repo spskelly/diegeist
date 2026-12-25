@@ -1,9 +1,9 @@
 // every panel and dialogue box of the town, canvas-drawn for keyboard and touch.
 // a panel is a list of entries rebuilt from the save on each draw and action, so
 // nothing on screen can go stale. rules live in town-state and town-services.
-import { BUILDING_DEFS, DECOR_DEFS, VILLAGER_DEFS, VILLAGER_GIFTS, BREW_DEFS, TOME_DEFS, BLESSING_DEFS, RUMOR_DEFS, BOUNTY_DEFS, LORE_PAGES, BRIDGE_COST, WAYPOINT_DEFS, BEACON_ESSENCE_PER_LEVEL, BEACON_MATERIAL_VALUE, MAX_BUILDING_LEVEL, TOWN_NAME } from './town-data.js';
+import { BUILDING_DEFS, DECOR_DEFS, VILLAGER_DEFS, VILLAGER_GIFTS, BREW_DEFS, TOME_DEFS, BLESSING_DEFS, RUMOR_DEFS, BOUNTY_DEFS, LORE_PAGES, BRIDGE_COST, WAYPOINT_DEFS, BEACON_ESSENCE_PER_LEVEL, BEACON_MATERIAL_VALUE, MAX_BUILDING_LEVEL, TOWN_NAME, WISH_OUTPUT_TEXT } from './town-data.js';
 import { getTown, isBlueprintKnown, upgradeBuilding, repairBridge, getVillagerStatus, deliverWish, getRestoration, getUnlockedWaypoints, getEffectiveLevel, getOutputMultiplier } from './town-state.js';
-import { computeTownRunEffects, getTemperCost, temperItem, getMeldPreview, meldItems, getAscendCost, ascendItem, getBrewLimit, brewPotion, unbrewPotion, learnTome, toggleTome, getTomeSlots, toggleBlessing, getBlessingSlots, chooseRumor, toggleBounty, buyMarketItem, tradeMaterials, getBeaconCost, feedBeacon, getServiceItems, getTradeRate } from './town-services.js';
+import { computeTownRunEffects, getTemperCost, temperItem, getMeldPreview, meldItems, getAscendCost, ascendItem, getBrewLimit, brewPotion, unbrewPotion, learnTome, toggleTome, getTomeSlots, toggleBlessing, getBlessingSlots, chooseRumor, toggleBounty, buyMarketItem, tradeMaterials, getBeaconCost, BEACON_ESSENCE_PER_POINT, feedBeacon, getServiceItems, getTradeRate } from './town-services.js';
 import { buildTownSceneSprites } from './town-sprites.js';
 import { registerRegion } from './ui.js';
 import { MATERIALS, MATERIAL_COLORS } from './resources.js';
@@ -630,6 +630,14 @@ function townMarketEntries(game, panel, town) {
 }
 
 function townServiceEntries(game, panel, town, type) {
+  const rows = townWorkRows(game, panel, town, type);
+  const text = WISH_OUTPUT_TEXT[type];
+  if (!text || !town.buildings.some(b => b.type === type)) return rows;
+  const mult = getOutputMultiplier(game.saveData, type);
+  return [...rows, { title: `Output x${mult.toFixed(1)}`, lines: [{ text }] }];
+}
+
+function townWorkRows(game, panel, town, type) {
   const save = game.saveData;
   const def = BUILDING_DEFS[type];
   const building = town.buildings.find(b => b.type === type);
@@ -760,6 +768,19 @@ function townBeaconEntries(game, panel, town) {
       },
     });
   }
+  const purse = save.currency || 0;
+  const essence = amount * BEACON_ESSENCE_PER_POINT;
+  rows.push({
+    title: `Feed ${essence} essence`, right: `+${amount} fuel`, rightColor: TOWN_UI.amber,
+    lines: [{ text: `You hold ${townNumber(purse)} essence.` }],
+    confirmLabel: 'Feed',
+    adjust: (g, dx) => { panel.amount = Math.max(0, Math.min(TOWN_AMOUNTS.length - 1, panel.amount + dx)); },
+    confirm: (g) => {
+      const whole = Math.floor(Math.min(essence, g.saveData.currency || 0) / BEACON_ESSENCE_PER_POINT) * BEACON_ESSENCE_PER_POINT;
+      if (whole <= 0) return townRefuse(g, `The beacon takes essence ${BEACON_ESSENCE_PER_POINT} at a time.`);
+      return townApply(g, feedBeacon(g.saveData, 'essence', whole), `The beacon takes ${whole} essence.`);
+    },
+  });
   return rows;
 }
 
@@ -902,6 +923,7 @@ function townHomecomingEntries(game, panel, town) {
   rows.push({ title: 'Restoration', right: after > before ? `${shown}% (+${after - before})` : `${shown}%`, rightColor: TOWN_UI.amber, bar: { frac: shown / 100, ghost: before / 100 } });
   const chips = townAmountChips(report.income);
   rows.push({ title: 'The town gathered', chips, lines: chips.length ? [] : [{ text: 'Nothing this time.' }] });
+  if (report.refunded > 0) rows.push({ title: `Unpacked brews refunded: ${report.refunded}`, lines: [{ text: 'They did not fit in your pack.' }] });
   for (const bounty of list(report.bounties)) {
     const def = BOUNTY_DEFS[typeof bounty === 'string' ? bounty : bounty?.id];
     if (def) rows.push({ title: `Bounty paid: ${def.name}`, chips: townAmountChips(bounty?.reward || def.reward) });

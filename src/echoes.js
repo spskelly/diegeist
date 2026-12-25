@@ -5,7 +5,7 @@ import { TILE, getBiome } from './constants.js';
 import { ECHO_POOLS, LORE_PAGES, VILLAGER_DEFS } from './town-data.js';
 import { getTown, rescueVillager, unlockDesign, addLore, addDeed } from './town-state.js';
 import { settleReturn } from './town-services.js';
-import { BIOME_MATERIALS, createEmptyMaterials } from './resources.js';
+import { BIOME_MATERIALS, createEmptyMaterials, scaleMaterials } from './resources.js';
 import { persistSaveData } from './progression.js';
 import { applyMaterialBonus } from './game-utils.js';
 import { saveRunState, loadRunState, readRunSnapshot, writeRunSnapshot, removeRunSnapshot } from './game-save.js';
@@ -283,29 +283,47 @@ export function returnThroughPortal(game) {
   return false;
 }
 
-// giving up a recalled run: it settles as abandoned and can never be resumed
-export function closePortal(game) {
+// gives up a stored run: its progress pays once and it can never be resumed
+function settleAbandoned(game, snapshot) {
   const save = game.saveData;
-  if (!save) return false;
-  const snapshot = readRunSnapshot();
-  if (!snapshot?.portal) {
-    clearPortalFlag(save);
-    return false;
-  }
   removeRunSnapshot();
   const summary = { ...snapshot.runSummary, causeOfDeath: 'abandoned' };
   summary.floorsReached = Math.max(summary.floorsReached || 1, snapshot.floorNumber || 1);
+  // companions still following never made it out
+  if (Array.isArray(snapshot.followers) && snapshot.followers.length) summary.lost = [...snapshot.followers];
+  // zero after a recall, which banks its loot on the way out
+  save.addCurrency(summary.currencyEarned || 0);
+  if (snapshot.runMaterials) save.addMaterials(scaleMaterials(snapshot.runMaterials, 0.5));
   save.addRunHistory({
     classKey: summary.classKey,
     floorsReached: summary.floorsReached,
     enemiesKilled: summary.enemiesKilled,
     currencyEarned: (summary.currencyEarned || 0) + (summary.essenceBanked || 0),
     causeOfDeath: summary.causeOfDeath,
-    materialsGained: null,
+    materialsGained: snapshot.runMaterials ? { ...snapshot.runMaterials } : null,
   });
   settleReturn(save, summary, snapshot.runTallies);
   getTown(save).portal = false;
   persistSaveData(save);
+}
+
+// giving up a recalled run
+export function closePortal(game) {
+  if (!game.saveData) return false;
+  const snapshot = readRunSnapshot();
+  if (!snapshot?.portal) {
+    clearPortalFlag(game.saveData);
+    return false;
+  }
+  settleAbandoned(game, snapshot);
+  return true;
+}
+
+// giving up a save-and-quit run
+export function abandonStoredRun(game) {
+  const snapshot = game.saveData ? readRunSnapshot() : null;
+  if (!snapshot) return false;
+  settleAbandoned(game, snapshot);
   return true;
 }
 

@@ -521,11 +521,12 @@ describe('recall', () => {
     startNewRun(game);
     expect(game.saveData.currency).toBe(12);
     expect(game.saveData.runHistory.at(-1)).toMatchObject({ causeOfDeath: 'abandoned', currencyEarned: 12 });
-    expect(getTown(game.saveData).deeds.returns).toBe(1);
+    // no floor was cleared, so the dropped run counts no return (2026-12-25 rules review, M2)
+    expect(getTown(game.saveData).deeds.returns).toBe(0);
     expect(getTown(game.saveData).portal).toBe(false);
     expect(hasSavedRun()).toBe(false);
     expect(closePortal(game)).toBe(false);
-    expect(getTown(game.saveData).deeds.returns).toBe(1);
+    expect(getTown(game.saveData).deeds.returns).toBe(0);
   });
 
   it('lets town services work on carried gear without duplicating it', () => {

@@ -27,6 +27,7 @@ import {
 } from './game-utils.js';
 import { wrapTownText } from './town-screens.js';
 import { hasSavedRun } from './game-save.js';
+import { withGiftEssence } from './town-services.js';
 import { BIOME_KEYS } from './audio.js';
 import { registerRegion, drawButton, rowSelectAction, rowConfirmAction } from './ui.js';
 
@@ -1221,7 +1222,7 @@ export function drawHubStash(game) {
     : (game.hubRunCarryover[game.hubRunItemsCursor] || null);
   const summaryLines = getStashItemSummaryLines(game, selectedItem);
   if (selectedItem && game.hubStashPane === 'stash') {
-    summaryLines.push(`Sell value: ${getItemSellValue(selectedItem)} essence`);
+    summaryLines.push(`Sell value: ${withGiftEssence(game.saveData, getItemSellValue(selectedItem))} essence`);
   }
   ctx.font = `${Math.round(11 * uiScale)}px monospace`;
   for (let i = 0; i < Math.min(4, summaryLines.length); i++) {

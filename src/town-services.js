@@ -1,6 +1,8 @@
 // pure service rules for the town buildings. no drawing, no input.
 import { EQUIPMENT_SLOTS } from './constants.js';
 import { MATERIALS, createEmptyMaterials } from './resources.js';
+import { readStoredRun } from './run-snapshot.js';
+import { getAchievementBonuses, getStashLimit } from './progression.js';
 import { generateItem, generateConsumable, CONSUMABLE_TYPES } from './items.js';
 import { VILLAGER_DEFS, BUILDING_DEFS, DECOR_DEFS, VILLAGER_GIFTS, BREW_DEFS, TOME_DEFS, BLESSING_DEFS, RUMOR_DEFS, BOUNTY_DEFS, BEACON_MATERIAL_VALUE, BEACON_BASE_COST, BEACON_COST_GROWTH, BEACON_ESSENCE_PER_LEVEL } from './town-data.js';
 import { getTown, getEffectiveLevel, getOutputMultiplier, addDeed, setDeedMax, unlockDesign, claimGifts, getRestoration } from './town-state.js';
@@ -8,17 +10,17 @@ import { getTown, getEffectiveLevel, getOutputMultiplier, addDeed, setDeedMax, u
 // numbers behind BUILDING_DEFS levelText, index = level - 1. a test keeps them equal.
 export const BUILDING_OUTPUT = {
   farm: [
-    { maxHp: 0.04, income: { timber: 3 } },
-    { maxHp: 0.07, income: { timber: 5, stone: 2 } },
-    { maxHp: 0.10, income: { timber: 8, stone: 4 } },
+    { maxHp: 0.04, income: { timber: 2 } },
+    { maxHp: 0.07, income: { timber: 3, stone: 2 } },
+    { maxHp: 0.10, income: { timber: 5, stone: 3 } },
   ],
   forge: [{ temperCap: 3 }, { temperCap: 6 }, { temperCap: 9 }],
   watchtower: [{ mapReveal: 0.2 }, { mapReveal: 0.35 }, { mapReveal: 0.5 }],
   apothecary: [{ brews: 3 }, { brews: 5 }, { brews: 8 }],
   mine: [
-    { income: { stone: 3 } },
-    { income: { stone: 5, iron: 2 } },
-    { income: { stone: 8, iron: 4, crystal: 1 } },
+    { income: { stone: 2, iron: 1 } },
+    { income: { stone: 3, iron: 2, crystal: 1 } },
+    { income: { stone: 5, iron: 3, crystal: 2 } },
   ],
   tavern: [{ rumors: 2, reward: 1 }, { rumors: 3, reward: 1 }, { rumors: 4, reward: 1.25 }],
   barracks: [{ damage: 0.03, bounties: 1 }, { damage: 0.06, bounties: 2 }, { damage: 0.10, bounties: 3 }],
@@ -28,6 +30,7 @@ export const BUILDING_OUTPUT = {
 };
 
 const SERVICE_RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+export const BEACON_ESSENCE_PER_POINT = 10;
 const TEMPER_MAX = 9;
 const TEMPER_BASE_ESSENCE = 10;
 const TEMPER_ESSENCE_GROWTH = 1.35;
@@ -43,7 +46,6 @@ const MARKET_CONSUMABLE_PRICES = { common: 15, uncommon: 35, rare: 80 };
 const MARKET_DESIGN_PRICE = 60;
 const MARKET_DESIGN_CHANCE = 0.35;
 const MARKET_CONSUMABLE_CHANCE = 0.35;
-const SERVICE_STASH_LIMIT = 30;
 const SERVICE_MAX_RANK = 10;
 const INCOME_FULL_FLOORS = 3;
 
@@ -93,6 +95,11 @@ function servicePay(save, cost, essence = 0) {
   if (essence > 0) save.currency -= essence;
 }
 
+// Duff's share of essence earned in town. runs apply it through their own effects
+export function withGiftEssence(save, amount) {
+  return roundHalfUp(amount * (1 + giftTotal(save, 'essence_bonus')));
+}
+
 // ---- run effects ----
 
 function emptyRunEffects() {
@@ -111,7 +118,7 @@ function addEffects(fx, effects, scale = 1) {
   }
 }
 
-export function computeTownRunEffects(save) {
+export function computeTownRunEffects(save, outputMults = {}) {
   const fx = emptyRunEffects();
   if (!save) return fx;
   const town = getTown(save);
@@ -137,7 +144,9 @@ export function computeTownRunEffects(save) {
   const slotted = [...new Set(serviceList(town.tomes?.slotted))]
     .filter(id => serviceDef(TOME_DEFS, id) && known.includes(id))
     .slice(0, getTomeSlots(save));
-  for (const id of slotted) addEffects(fx, TOME_DEFS[id].effects);
+  const lore = outputMults.library ?? getOutputMultiplier(save, 'library');
+  for (const id of slotted) addEffects(fx, TOME_DEFS[id].effects, lore);
+  if (getEffectiveLevel(save, 'apothecary') > 0) fx.potion_healing_bonus += (outputMults.apothecary ?? getOutputMultiplier(save, 'apothecary')) - 1;
 
   const shrine = serviceOutput(save, 'shrine');
   if (shrine) {
@@ -153,6 +162,8 @@ export function computeTownRunEffects(save) {
   if (tavern && rumor) {
     addEffects(fx, rumor.effects);
     addEffects(fx, rumor.rewards, tavern.reward * getOutputMultiplier(save, 'tavern'));
+    // for rewards that come in whole numbers, where +25% would round away
+    if (getEffectiveLevel(save, 'tavern') >= 3 && rumor.level3) addEffects(fx, rumor.level3);
   }
 
   fx.essence_bonus += BEACON_ESSENCE_PER_LEVEL * serviceCount(town.beacon?.level);
@@ -215,7 +226,7 @@ function primaryStatOf(item) {
   return best;
 }
 
-export function getTemperCost(save, item) {
+export function getTemperCost(save, item, mult = getOutputMultiplier(save, 'forge')) {
   if (!isForgeGear(item)) return null;
   const step = serviceCount(item.temper);
   if (step >= TEMPER_MAX) return null;
@@ -226,7 +237,7 @@ export function getTemperCost(save, item) {
   else cost = { iron: step, crystal: step - 4 };
   const keep = 1 - giftTotal(save, 'temper_discount');
   for (const mat of Object.keys(cost)) cost[mat] = Math.max(1, roundHalfUp(cost[mat] * keep));
-  const essence = roundHalfUp(TEMPER_BASE_ESSENCE * Math.pow(TEMPER_ESSENCE_GROWTH, step) * keep);
+  const essence = roundHalfUp(TEMPER_BASE_ESSENCE * Math.pow(TEMPER_ESSENCE_GROWTH, step) * keep * (2 - mult));
   return { cost, essence };
 }
 
@@ -256,6 +267,7 @@ export function getMeldPreview(save, target, fodder, carriedItems = []) {
   const food = findServiceItem(save, fodder, carriedItems);
   if (!item || !food) return serviceFail('The forge cannot work that.');
   if (item === food) return serviceFail('An item cannot be melded into itself.');
+  if (item.waypoint || food.waypoint) return serviceFail('Borrowed gear cannot be melded.');
   const step = SERVICE_RARITIES.indexOf(item.rarity);
   if (step < 0) return serviceFail('The forge does not know that make.');
   if (serviceCount(item.melds) >= step + 1) return serviceFail('It cannot hold another meld.');
@@ -286,10 +298,10 @@ export function meldItems(save, target, fodder, carriedItems = []) {
   return serviceDone({ item, removed: food });
 }
 
-export function getAscendCost(save, item) {
+export function getAscendCost(save, item, mult = getOutputMultiplier(save, 'forge')) {
   if (!isForgeGear(item)) return null;
   const price = serviceDef(ASCEND_COSTS, item.rarity);
-  return price ? { cost: { ...price.cost }, essence: price.essence } : null;
+  return price ? { cost: { ...price.cost }, essence: roundHalfUp(price.essence * (2 - mult)) } : null;
 }
 
 export function ascendItem(save, item, carriedItems = []) {
@@ -311,7 +323,8 @@ export function ascendItem(save, item, carriedItems = []) {
 
 // ---- apothecary, library, shrine, tavern, barracks ----
 
-// prep belongs to the run in progress while a portal is open
+// prep belongs to the run in progress: a portal or a save-and-quit holds one
+const runUnderway = town => town.portal || readStoredRun() !== null;
 const UNDERWAY_REASON = 'Your descent is still underway.';
 
 export function getBrewLimit(save) {
@@ -322,7 +335,7 @@ export function brewPotion(save, brewId) {
   const brew = serviceDef(BREW_DEFS, brewId);
   if (!brew) return serviceFail('No such recipe.');
   const town = getTown(save);
-  if (town.portal) return serviceFail(UNDERWAY_REASON);
+  if (runUnderway(town)) return serviceFail(UNDERWAY_REASON);
   const level = getEffectiveLevel(save, 'apothecary');
   if (level < 1) return serviceFail('Build the apothecary first.');
   if (level < brew.unlock) return serviceFail('Upgrade the apothecary to learn that recipe.');
@@ -342,7 +355,7 @@ export function unbrewPotion(save, brewId) {
   const brew = serviceDef(BREW_DEFS, brewId);
   if (!brew) return serviceFail('No such recipe.');
   const town = getTown(save);
-  if (town.portal) return serviceFail(UNDERWAY_REASON);
+  if (runUnderway(town)) return serviceFail(UNDERWAY_REASON);
   const have = serviceCount(town.prep.brews[brewId]);
   if (have < 1) return serviceFail('None packed.');
 
@@ -398,7 +411,7 @@ export function getBlessingSlots(save) {
 export function toggleBlessing(save, id) {
   if (!serviceDef(BLESSING_DEFS, id)) return serviceFail('No such blessing.');
   const town = getTown(save);
-  if (town.portal) return serviceFail(UNDERWAY_REASON);
+  if (runUnderway(town)) return serviceFail(UNDERWAY_REASON);
   const slots = getBlessingSlots(save);
   if (slots < 1) return serviceFail('Build the shrine first.');
   return toggleInList(town.prep.blessings, id, slots, 'No free blessing slot.');
@@ -406,7 +419,7 @@ export function toggleBlessing(save, id) {
 
 export function chooseRumor(save, id) {
   const town = getTown(save);
-  if (town.portal) return serviceFail(UNDERWAY_REASON);
+  if (runUnderway(town)) return serviceFail(UNDERWAY_REASON);
   if (id !== null) {
     if (!serviceOutput(save, 'tavern')) return serviceFail('Build the tavern first.');
     if (!serviceDef(RUMOR_DEFS, id) || !town.offers.rumors.includes(id)) return serviceFail('Nobody is telling that one.');
@@ -417,7 +430,7 @@ export function chooseRumor(save, id) {
 
 export function toggleBounty(save, id) {
   const town = getTown(save);
-  if (town.portal) return serviceFail(UNDERWAY_REASON);
+  if (runUnderway(town)) return serviceFail(UNDERWAY_REASON);
   const slots = serviceOutput(save, 'barracks')?.bounties || 0;
   if (slots < 1) return serviceFail('Build the barracks first.');
   if (!serviceDef(BOUNTY_DEFS, id) || !town.offers.bounties.includes(id)) return serviceFail('That bounty is not posted.');
@@ -449,11 +462,12 @@ function rollWareRarity(floor, rng) {
   return roll < 0.70 ? 'uncommon' : 'common';
 }
 
-export function rollMarketStock(save, rng = Math.random) {
+export function rollMarketStock(save, rng = Math.random, mult = getOutputMultiplier(save, 'market')) {
   const town = getTown(save);
-  const wares = serviceOutput(save, 'market')?.wares || 0;
+  const market = serviceOutput(save, 'market');
+  const wares = market ? market.wares + (getAchievementBonuses(save).unlocks.includes('shop_tier_2') ? 1 : 0) : 0;
   const floor = Math.min(10, Math.max(1, serviceCount(town.deeds.deepest)));
-  const keep = 1 - giftTotal(save, 'market_discount');
+  const keep = (1 - giftTotal(save, 'market_discount')) * (2 - mult);
   const price = base => Math.max(1, roundHalfUp(base * keep));
   const stock = [];
   for (let i = 0; i < wares; i++) {
@@ -492,7 +506,7 @@ export function buyMarketItem(save, index) {
     if (town.designs.includes(entry.designType)) return serviceFail('You already know that design.');
   } else {
     if (!entry.item) return serviceFail('Nothing there to buy.');
-    if (!Array.isArray(save.stash) || save.stash.length >= SERVICE_STASH_LIMIT) return serviceFail('Your stash is full.');
+    if (!Array.isArray(save.stash) || save.stash.length >= getStashLimit(save)) return serviceFail('Your stash is full.');
   }
   const short = serviceCanPay(save, {}, entry.price);
   if (short) return serviceFail(short);
@@ -531,16 +545,21 @@ export function getBeaconCost(level) {
 }
 
 export function feedBeacon(save, material, amount) {
-  if (!MATERIALS.includes(material)) return serviceFail('The beacon will not take that.');
+  const isEssence = material === 'essence';
+  if (!isEssence && !MATERIALS.includes(material)) return serviceFail('The beacon will not take that.');
   if (!Number.isInteger(amount) || amount < 1) return serviceFail('Offer at least one.');
-  const cost = { [material]: amount };
-  const short = serviceCanPay(save, cost);
+  const points = isEssence ? Math.floor(amount / BEACON_ESSENCE_PER_POINT) : amount * BEACON_MATERIAL_VALUE[material];
+  if (points < 1) return serviceFail(`Offer at least ${BEACON_ESSENCE_PER_POINT} essence.`);
+  // essence is taken in whole points, the change stays in the purse
+  const cost = isEssence ? {} : { [material]: amount };
+  const essence = isEssence ? points * BEACON_ESSENCE_PER_POINT : 0;
+  const short = serviceCanPay(save, cost, essence);
   if (short) return serviceFail(short);
 
   const beacon = getTown(save).beacon;
-  servicePay(save, cost);
+  servicePay(save, cost, essence);
   let level = serviceCount(beacon.level);
-  let progress = serviceCount(beacon.progress) + amount * BEACON_MATERIAL_VALUE[material];
+  let progress = serviceCount(beacon.progress) + points;
   let gained = 0;
   while (progress >= getBeaconCost(level)) {
     progress -= getBeaconCost(level);
@@ -591,12 +610,46 @@ function payBounties(save, tallies) {
     const reward = {};
     for (const [key, qty] of Object.entries(bounty.reward)) {
       reward[key] = roundHalfUp(qty * mult);
+      if (key === 'essence') reward[key] = withGiftEssence(save, reward[key]);
       if (key === 'essence') save.currency = (save.currency || 0) + reward[key];
       else save.materials[key] = (save.materials[key] || 0) + reward[key];
     }
     paid.push({ id, name: bounty.name, reward });
   }
   return paid;
+}
+
+// brews still in the prep never fit in the pack: give back what they cost
+function refundBrews(save) {
+  let count = 0;
+  for (const [id, n] of Object.entries(getTown(save).prep.brews || {})) {
+    const brew = serviceDef(BREW_DEFS, id);
+    for (let i = 0; brew && i < serviceCount(n); i++) {
+      for (const [mat, qty] of Object.entries(brew.cost)) save.materials[mat] = (save.materials[mat] || 0) + qty;
+      save.currency = (save.currency || 0) + brew.essence;
+      count++;
+    }
+  }
+  return count;
+}
+
+// a run lost to a page reload never happened: hand back everything it took, once
+export function restoreLostRun(save) {
+  const town = getTown(save);
+  const launch = town.launch;
+  if (!launch) return false;
+  town.launch = null;
+  if (readStoredRun() !== null) return false;
+  town.prep = {
+    brews: { ...(launch.brews || {}) },
+    blessings: [...serviceList(launch.blessings)],
+    rumor: launch.rumor || null,
+    bounties: [...serviceList(launch.bounties)],
+  };
+  if (launch.draughtOwed) town.draughtOwed = true;
+  if (launch.loadout) save.pendingLoadoutItem = launch.loadout;
+  if (serviceList(launch.purchases).length) save.pendingRunPurchases = [...launch.purchases];
+  return true;
 }
 
 export function settleReturn(save, runSummary, runTallies, rng = Math.random) {
@@ -610,17 +663,21 @@ export function settleReturn(save, runSummary, runTallies, rng = Math.random) {
   // a waypoint start skips floors, and skipped floors earn nothing
   const startedAt = Number.isInteger(runSummary?.startFloor) && runSummary.startFloor > 1 ? runSummary.startFloor : 1;
   const walked = Math.max(Math.min(1, floors), floors - (startedAt - 1));
-  const income = getTownIncome(save, walked);
+  // started and dropped: no floor cleared, so no income, return or fresh offers.
+  // a floor 1 death still counts, a waypoint death needs a kill
+  const idle = floors <= startedAt && (cause === 'abandoned' || (startedAt > 1 && serviceCount(runSummary?.enemiesKilled) === 0));
+  const income = idle ? createEmptyMaterials() : getTownIncome(save, walked);
   for (const mat of MATERIALS) save.materials[mat] = (save.materials[mat] || 0) + income[mat];
   const bounties = payBounties(save, tallies);
 
   for (const biome of ['wilds', 'cave', 'dungeon']) addDeed(save, `kills_${biome}`, serviceCount(tallies.byBiome?.[biome]));
   addDeed(save, 'bosses', serviceCount(tallies.bosses));
-  addDeed(save, 'returns', 1);
+  if (!idle) addDeed(save, 'returns', 1);
   town.lastReturn = { cause, bosses: serviceCount(tallies.bosses), newDeepest: floors > (town.deeds.deepest || 0) };
   setDeedMax(save, 'deepest', floors);
 
-  if (cause === 'Victory' && town.rank.selected === town.rank.unlocked && town.rank.unlocked < SERVICE_MAX_RANK) {
+  // the rank the run started on, never the gate row, which can move meanwhile
+  if (cause === 'Victory' && runSummary.rank === town.rank.unlocked && town.rank.unlocked < SERVICE_MAX_RANK) {
     town.rank.unlocked += 1;
   }
 
@@ -628,14 +685,16 @@ export function settleReturn(save, runSummary, runTallies, rng = Math.random) {
   const lost = [...new Set([...(Array.isArray(town.homecoming?.lost) ? town.homecoming.lost : []), ...(Array.isArray(runSummary?.lost) ? runSummary.lost : [])])]
     .filter(id => Object.prototype.hasOwnProperty.call(VILLAGER_DEFS, id) && !town.villagers[id]);
 
+  const refunded = refundBrews(save);
   town.prep = { brews: {}, blessings: [], rumor: null, bounties: [] };
+  town.launch = null;
   town.portal = false;
   const arrivals = Object.keys(town.villagers).filter(id => !town.villagers[id].met);
   const gifts = claimGifts(save);
-  rollTownOffers(save, rng); // after gifts so a new discount shows at once
+  if (!idle) rollTownOffers(save, rng); // after gifts so a new discount shows at once
 
   town.homecoming = {
-    cause, floors, income, bounties, arrivals, gifts, lost,
+    cause, floors, income, bounties, arrivals, gifts, lost, refunded,
     restorationBefore,
     restorationAfter: getRestoration(save).percent,
   };

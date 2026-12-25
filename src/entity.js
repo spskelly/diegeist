@@ -42,6 +42,8 @@ export class Entity {
   }
 
   takeDamage(amount) {
+    // tallied for the low damage achievement
+    this.damageTaken = (this.damageTaken || 0) + Math.max(0, Math.min(this.hp, amount));
     this.hp = Math.max(0, this.hp - amount);
   }
 

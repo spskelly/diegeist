@@ -1,17 +1,37 @@
 // src/progression.js
 
+import { repairItemIds } from './items.js';
 import { createTownState, normalizeTownState } from './town-state.js';
 
 export const ACHIEVEMENTS = [
   { id: 'rat_slayer', name: 'Rat Slayer', description: 'Kill 50 rats across all runs', condition: { type: 'kill', target: 'Rat', count: 50 }, bonus: { type: 'damage_mult', value: 1.05, scope: 'floor_1_2' } },
   { id: 'sharpshooter', name: 'Sharpshooter', description: 'Land 100 critical hits as Archer', condition: { type: 'crits', class: 'archer', count: 100 }, bonus: { type: 'crit_chance', value: 0.02, scope: 'archer' } },
   { id: 'arcane_mastery', name: 'Arcane Mastery', description: 'Deal 1000 total magic damage', condition: { type: 'magic_damage', count: 1000 }, bonus: { type: 'stat', stat: 'INT', value: 1, scope: 'mage' } },
-  { id: 'ironclad', name: 'Ironclad', description: 'Complete a run taking less than 50 damage as Fighter', condition: { type: 'low_damage_run', class: 'fighter', count: 50 }, bonus: { type: 'stat', stat: 'CON', value: 1, scope: 'fighter' } },
+  { id: 'ironclad', name: 'Ironclad', description: 'As Fighter, walk from floor 1 to floor 4 taking under 50 damage', condition: { type: 'low_damage_run', class: 'fighter', count: 50, floor: 4 }, bonus: { type: 'stat', stat: 'CON', value: 1, scope: 'fighter' } },
   { id: 'descent', name: 'Descent', description: 'Reach floor 5 for the first time', condition: { type: 'reach_floor', count: 5 }, bonus: { type: 'unlock', item: 'scroll_mapping' } },
   { id: 'deep_dweller', name: 'Deep Dweller', description: 'Reach floor 10 for the first time', condition: { type: 'reach_floor', count: 10 }, bonus: { type: 'unlock', item: 'rare_starting_gear' } },
   { id: 'vanquisher', name: 'Vanquisher', description: 'Defeat the floor 10 boss', condition: { type: 'beat_boss', floor: 10, count: 1 }, bonus: { type: 'unlock', item: 'shop_tier_2' } },
   { id: 'collector', name: 'Collector', description: 'Have 15 items in stash simultaneously', condition: { type: 'stash_count', count: 15 }, bonus: { type: 'stash_slot', value: 1 } },
 ];
+
+// what unlocked achievements give this class. read at use, so class scope holds
+export function getAchievementBonuses(save, classKey = null) {
+  const out = { stats: {}, critChance: 0, earlyDamage: 1, unlocks: [], stashSlots: 0 };
+  for (const { id, bonus } of ACHIEVEMENTS) {
+    if (!save?.achievements?.[id]?.unlocked) continue;
+    if (bonus.type === 'unlock') out.unlocks.push(bonus.item);
+    else if (bonus.type === 'stash_slot') out.stashSlots += bonus.value;
+    else if (bonus.type === 'damage_mult') out.earlyDamage *= bonus.value;
+    else if (bonus.scope !== classKey) continue;
+    else if (bonus.type === 'stat') out.stats[bonus.stat] = (out.stats[bonus.stat] || 0) + bonus.value;
+    else if (bonus.type === 'crit_chance') out.critChance += bonus.value;
+  }
+  return out;
+}
+
+export function getStashLimit(save) {
+  return 30 + getAchievementBonuses(save).stashSlots;
+}
 
 export const SHOP_ITEMS = [
   { id: 'stat_str_1', name: '+1 STR', cost: 50, category: 'permanent_stat', stat: 'STR', value: 1 },
@@ -61,13 +81,14 @@ export class SaveData {
   }
 
   addToStash(item) {
-    if (this.stash.length >= 30) return false;
+    if (this.stash.length >= getStashLimit(this)) return false;
     this.stash.push(item);
     return true;
   }
 
-  removeFromStash(itemId) {
-    const idx = this.stash.findIndex(i => i.id === itemId);
+  // takes the row itself or an id
+  removeFromStash(ref) {
+    const idx = typeof ref === 'string' ? this.stash.findIndex(i => i.id === ref) : this.stash.indexOf(ref);
     if (idx === -1) return null;
     return this.stash.splice(idx, 1)[0];
   }
@@ -142,18 +163,51 @@ export class SaveData {
     const data = JSON.parse(json);
     const save = new SaveData();
     Object.assign(save, data);
-    if (!save.materials) {
-      save.materials = { timber: 0, stone: 0, iron: 0, crystal: 0, aether: 0 };
-    }
-    if (!save.classXP) save.classXP = { fighter: 0, archer: 0, mage: 0 };
-    if (!save.classLevels) save.classLevels = { fighter: 1, archer: 1, mage: 1 };
-    if (!save.skillPoints) save.skillPoints = { fighter: 0, archer: 0, mage: 0 };
-    if (!save.skillInvestments) save.skillInvestments = { fighter: {}, archer: {}, mage: {} };
-    if (!save.townPlayerPos) save.townPlayerPos = null;
+    const preTown = data.town === undefined;
+    repairSaveFields(save);
     // also covers saves from before the town existed
     save.town = normalizeTownState(save.town);
+    if (preTown && save.runHistory.length > 0) {
+      // credit the floors already walked, and hand out the first Recall Draught once
+      save.town.deeds.deepest = save.runHistory.reduce((best, run) => Math.max(best, Number.isFinite(run.floorsReached) ? run.floorsReached : 0), 0);
+      save.town.draughtOwed = true;
+    }
+    // the INT bonus used to be written into every class's stats: take it back once
+    const arcane = save.achievements?.arcane_mastery;
+    if (arcane?.unlocked && !arcane.scoped) {
+      if (save.permanentStats?.INT > 0) save.permanentStats.INT -= 1;
+      arcane.scoped = true;
+    }
     return save;
   }
+}
+
+const saveRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const saveNumber = (v, fallback, min = 0) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Math.max(min, Number(v)) : fallback);
+
+// each damaged field falls back on its own, so one bad value never costs the save
+function repairSaveFields(save) {
+  const clean = new SaveData();
+  save.currency = saveNumber(save.currency, 0);
+  for (const key of ['stash', 'runHistory']) save[key] = Array.isArray(save[key]) ? save[key].filter(saveRecord) : [];
+  for (const key of ['shopPurchases', 'pendingRunPurchases', 'permanentPerks']) {
+    save[key] = Array.isArray(save[key]) ? save[key].filter(v => typeof v === 'string') : [];
+  }
+  for (const key of ['materials', 'classXP', 'classLevels', 'skillPoints']) {
+    const stored = saveRecord(save[key]) ? save[key] : {};
+    const min = key === 'classLevels' ? 1 : 0;
+    save[key] = Object.fromEntries(Object.entries(clean[key]).map(([k, v]) => [k, saveNumber(stored[k], v, min)]));
+  }
+  for (const key of ['achievements', 'permanentStats', 'settings', 'skillInvestments']) {
+    save[key] = { ...clean[key], ...(saveRecord(save[key]) ? save[key] : {}) };
+  }
+  for (const key of Object.keys(clean.skillInvestments)) {
+    if (!saveRecord(save.skillInvestments[key])) save.skillInvestments[key] = {};
+  }
+  for (const [stat, value] of Object.entries(save.permanentStats)) save.permanentStats[stat] = saveNumber(value, 0);
+  if (!saveRecord(save.pendingLoadoutItem)) save.pendingLoadoutItem = null;
+  if (!saveRecord(save.townPlayerPos)) save.townPlayerPos = null;
+  if (!saveRecord(save.town)) save.town = null;
 }
 
 export class HubShop {
@@ -161,7 +215,7 @@ export class HubShop {
     this.items = [];
   }
 
-  generate(purchasedIds) {
+  generate(purchasedIds, save = null) {
     const available = SHOP_ITEMS.filter(item => {
       if (item.category === 'permanent_stat' || item.category === 'permanent_perk') {
         return !purchasedIds.includes(item.id);
@@ -169,7 +223,8 @@ export class HubShop {
       return true;
     });
 
-    const count = 4 + Math.floor(Math.random() * 3); // 4-6
+    const extra = getAchievementBonuses(save).unlocks.includes('shop_tier_2') ? 2 : 0;
+    const count = 4 + Math.floor(Math.random() * 3) + extra; // 4-6, 6-8 with tier 2
     const shuffled = available.sort(() => Math.random() - 0.5);
     this.items = shuffled.slice(0, Math.min(count, shuffled.length));
   }
@@ -196,6 +251,7 @@ export class HubShop {
 }
 
 const SAVE_KEY = 'diegeist.save.v1';
+const RUN_KEY = 'diegeist.run.v1';
 
 function getStorage(storage) {
   if (storage) return storage;
@@ -213,10 +269,29 @@ export function loadSaveData(storage = null) {
   if (!raw) return new SaveData();
 
   try {
-    return SaveData.deserialize(raw);
+    const save = SaveData.deserialize(raw);
+    repairSavedItemIds(save, store);
+    return save;
   } catch (_err) {
     return new SaveData();
   }
+}
+
+// older saves numbered items per page load, so ids repeat. stored copies are rewritten
+function repairSavedItemIds(save, store) {
+  const seen = new Set();
+  const stored = [...(Array.isArray(save.stash) ? save.stash : []), save.pendingLoadoutItem];
+  if (repairItemIds(stored, seen)) persistSaveData(save, store);
+  let snapshot;
+  try {
+    snapshot = JSON.parse(store.getItem(RUN_KEY));
+  } catch (_err) {
+    return; // a damaged run is left for the run loader to judge
+  }
+  const player = snapshot?.player;
+  const list = value => (Array.isArray(value) ? value : []);
+  const carried = [...Object.values(player?.equipment || {}), ...list(player?.inventory), ...list(player?.belt), ...list(snapshot?.map?.items)];
+  if (repairItemIds(carried, seen)) store.setItem(RUN_KEY, JSON.stringify(snapshot));
 }
 
 export function persistSaveData(saveData, storage = null) {

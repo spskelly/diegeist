@@ -5,7 +5,7 @@
 import { TILE, TOWN_SIZE, TOWN_MOVE_DELAY, PLAYER_CLASSES, BIOME_THEMES } from './constants.js';
 import { BUILDING_DEFS, DECOR_DEFS, VILLAGER_DEFS, TOWN_NAME } from './town-data.js';
 import { getTown, getFootprint, getDoorstep, canPlaceBuilding, placeBuilding, moveBuilding, canPlaceDecor, placeDecor, removeDecorAt, previewPlacement, isWishMet, revealWish, deliverWish, claimGifts, getVillagerStatus, getRestoration, isTownHintSeen, markTownHint } from './town-state.js';
-import { rollTownOffers } from './town-services.js';
+import { rollTownOffers, restoreLostRun } from './town-services.js';
 import { pickVillagerLine, hasNewLine, markLineSeen, getArrivalScene, getOnboardingScene, getGiftScene, getRestorationScene } from './town-dialogue.js';
 import { buildTownMap, getTownSpawnPos, getCampPos, floodTown, SHELTER_POS, SHELTER_ENTRANCE_POS, BEACON_POS, GATE_POS, BRIDGE_TILES } from './town.js';
 import { drawTownScene } from './town-scene.js';
@@ -62,6 +62,11 @@ export function getTownShown(save) {
 
 // the snapshot is the truth about a portal: a reload can fall between it and the flag
 export function reconcilePortal(save) {
+  // boot only: a run that was live when the page closed gives back what it took
+  if (getTown(save).launch) {
+    restoreLostRun(save);
+    persistSaveData(save);
+  }
   const open = !!readRunSnapshot()?.portal;
   const town = getTown(save);
   if (town.portal !== open) {
@@ -176,7 +181,9 @@ export function getTownHint(save) {
     return { id: 'build', text };
   }
   if (isTownHintSeen(save, 'wish')) return null;
-  const housed = Object.keys(VILLAGER_DEFS).find(v => town.villagers[v] && town.buildings.some(b => b.type === VILLAGER_DEFS[v].building));
+  // nothing to ask about once their wishes all hold
+  const housed = Object.keys(VILLAGER_DEFS).find(v => town.villagers[v] && town.buildings.some(b => b.type === VILLAGER_DEFS[v].building)
+    && getVillagerStatus(save, v).metCount < VILLAGER_DEFS[v].wishes.length);
   if (!housed) return null;
   return { id: 'wish', text: `Ask ${VILLAGER_DEFS[housed].name} about home: wishes raise restoration.` };
 }
@@ -216,12 +223,14 @@ export function getVillagerHome(town, id) {
 
 // nearest free tile to home, ring by ring
 function townSpotNear(map, home, taken) {
+  // decor can close off a pocket, and nobody could talk to someone inside it
+  const reachable = floodTown(map, SHELTER_ENTRANCE_POS);
   for (let r = 0; r <= 8; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
         const x = home.x + dx;
         const y = home.y + dy;
-        if (townReach({ x, y }, home) !== r || !townStandable(map, x, y)) continue;
+        if (townReach({ x, y }, home) !== r || !townStandable(map, x, y) || !reachable.has(`${x},${y}`)) continue;
         if (!taken.some(p => p.x === x && p.y === y)) return { x, y };
       }
     }

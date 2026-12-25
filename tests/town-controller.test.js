@@ -430,7 +430,7 @@ describe('income and the last return', () => {
     rescueVillager(save, 'grist');
     placeBuilding(save, 'mine', 8, 12);
     const before = save.materials.stone;
-    const report = settleReturn(save, { startFloor, floorsReached, causeOfDeath: 'abandoned' }, {});
+    const report = settleReturn(save, { startFloor, floorsReached, causeOfDeath: 'Rat', enemiesKilled: 1 }, {});
     return { save, report, stone: save.materials.stone - before };
   };
   // 2026-12-25: starting at floor 4 or 7 and abandoning at once earned full income
@@ -452,7 +452,7 @@ describe('income and the last return', () => {
   });
   it('records what villagers react to, through a reload', () => {
     const { save } = settle(1, 5);
-    expect(getTown(save).lastReturn).toEqual({ cause: 'abandoned', bosses: 0, newDeepest: true });
+    expect(getTown(save).lastReturn).toEqual({ cause: 'Rat', bosses: 0, newDeepest: true });
     persistSaveData(save);
     expect(loadSaveData().town.lastReturn.newDeepest).toBe(true);
     settleReturn(save, { floorsReached: 2 }, { bosses: 1 });

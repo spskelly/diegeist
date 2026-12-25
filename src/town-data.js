@@ -10,9 +10,9 @@ export const MAX_BUILDING_LEVEL = 3;
 export const BUILDING_DEFS = {
   farm: {
     name: 'Farm', w: 3, h: 3, doorDx: 1, villager: 'lena', biome: 'wilds',
-    costs: [{ timber: 8 }, { timber: 20, stone: 8 }, { timber: 30, stone: 20, iron: 8 }],
+    costs: [{ timber: 6 }, { timber: 20, stone: 8 }, { timber: 30, stone: 20, iron: 8 }],
     blurb: 'A hot meal before every descent, and timber after it.',
-    levelText: ['+4% max HP. 3 timber per run.', '+7% max HP. 5 timber, 2 stone per run.', '+10% max HP. 8 timber, 4 stone per run.'],
+    levelText: ['+4% max HP. 2 timber per run.', '+7% max HP. 3 timber, 2 stone per run.', '+10% max HP. 5 timber, 3 stone per run.'],
   },
   forge: {
     name: 'Forge', w: 3, h: 2, doorDx: 1, villager: 'kael', biome: 'wilds',
@@ -33,10 +33,10 @@ export const BUILDING_DEFS = {
     levelText: ['Pack 3 brews per run.', 'Pack 5 brews. Stronger recipes.', 'Pack 8 brews. Rare recipes.'],
   },
   mine: {
-    name: 'Mine', w: 2, h: 2, doorDx: 0, villager: 'grist', biome: 'cave',
+    name: 'Mine', w: 2, h: 2, doorDx: 0, villager: 'grist', biome: 'wilds',
     costs: [{ timber: 15, stone: 5 }, { timber: 15, stone: 20 }, { stone: 30, iron: 15 }],
     blurb: 'Stone and iron, dug while you are away.',
-    levelText: ['3 stone per run.', '5 stone, 2 iron per run.', '8 stone, 4 iron, 1 crystal per run.'],
+    levelText: ['2 stone, 1 iron per run.', '3 stone, 2 iron, 1 crystal per run.', '5 stone, 3 iron, 2 crystal per run.'],
   },
   tavern: {
     name: 'Tavern', w: 3, h: 2, doorDx: 1, villager: 'duff', biome: 'cave',
@@ -51,7 +51,7 @@ export const BUILDING_DEFS = {
     levelText: ['+3% damage. 1 bounty.', '+6% damage. 2 bounties.', '+10% damage. 3 bounties.'],
   },
   market: {
-    name: 'Market', w: 3, h: 2, doorDx: 1, villager: 'thessa', biome: 'dungeon',
+    name: 'Market', w: 3, h: 2, doorDx: 1, villager: 'thessa', biome: 'cave',
     costs: [{ timber: 20, stone: 15 }, { timber: 20, stone: 20, iron: 10 }, { iron: 25, crystal: 10 }],
     blurb: 'Fresh stock after every run, and a fair rate on materials.',
     levelText: ['3 wares. Trade materials 4 to 1.', '5 wares. Trade 3 to 1.', '7 wares. Trade 2 to 1.'],
@@ -191,19 +191,30 @@ export const VILLAGER_GIFTS = {
   sable: { name: 'Held Breath', text: 'Once per run, survive a killing blow at 30% HP.', effects: { second_wind: 1 } },
 };
 
+// what each granted wish adds where the building panel does not already say
+export const WISH_OUTPUT_TEXT = {
+  forge: 'Each wish that holds takes 10% off the essence for tempering and ascending.',
+  apothecary: 'Each wish that holds adds 10% to potion healing.',
+  library: 'Each wish that holds adds 10% to what your tomes do.',
+  market: 'Each wish that holds takes 10% off new stock.',
+  tavern: 'Each wish that holds adds 10% to rumor rewards.',
+  barracks: 'Each wish that holds adds 10% to drill damage and bounty pay.',
+  shrine: 'Each wish that holds adds 10% to blessings.',
+};
+
 // first match wins when drawing the next echo for a biome; leftovers from
 // shallower biomes stay available deeper.
 export const ECHO_POOLS = {
   wilds: {
-    villagers: ['lena', 'kael', 'wren', 'mira'],
+    villagers: ['lena', 'kael', 'wren', 'mira', 'grist'],
     decor: ['well', 'flowers', 'fence'],
   },
   cave: {
-    villagers: ['grist', 'duff', 'bronk'],
+    villagers: ['duff', 'bronk', 'thessa'],
     decor: ['lamp', 'bench'],
   },
   dungeon: {
-    villagers: ['thessa', 'aldric', 'sable'],
+    villagers: ['aldric', 'sable'],
     decor: ['statue'],
   },
   eldritch: { villagers: [], decor: [] },
@@ -264,7 +275,7 @@ export const RUMOR_DEFS = {
   dim: { name: 'The Lamps Went Out', risk: '-3 sight radius.', reward: '+40% XP.', effects: { fov_bonus: -3 }, rewards: { xp_bonus: 0.4 } },
   crowded: { name: 'A Full House', risk: '3 extra enemy groups per floor.', reward: '+35% item drops.', effects: { extra_enemy_groups: 3 }, rewards: { drop_rate_bonus: 0.35 } },
   dry: { name: 'Dry Season', risk: 'Potions heal 40% less.', reward: 'Dropped gear is 2 floors better.', effects: { potion_healing_bonus: -0.4 }, rewards: { gear_level_bonus: 2 } },
-  loud: { name: 'Something Is Calling', risk: 'Elites are twice as common.', reward: 'A second echo on every floor.', effects: { elite_chance_mult: 2 }, rewards: { extra_echoes: 1 } },
+  loud: { name: 'Something Is Calling', risk: 'Elites are twice as common.', reward: 'A second echo on every floor. Tavern 3: +20% materials.', effects: { elite_chance_mult: 2 }, rewards: { extra_echoes: 1 }, level3: { material_bonus: 0.2 } },
 };
 
 // progress is counted within one run from the same events that feed deeds.
@@ -284,7 +295,8 @@ export const WAYPOINT_DEFS = [
 ];
 
 // the beacon is the endless sink: any material counts by weight.
-export const BEACON_MATERIAL_VALUE = { timber: 1, stone: 1, iron: 2, crystal: 4, aether: 10 };
+// no weight may exceed the best trade rate (2) times the cheapest weight, or trading would beat giving
+export const BEACON_MATERIAL_VALUE = { timber: 1, stone: 1, iron: 2, crystal: 2, aether: 10 };
 export const BEACON_BASE_COST = 20;
 export const BEACON_COST_GROWTH = 1.35;
 export const BEACON_ESSENCE_PER_LEVEL = 0.02;

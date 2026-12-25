@@ -191,7 +191,7 @@ describe('placing, moving and upgrading', () => {
     const res = placeBuilding(save, 'farm', 5, 9);
     expect(res.ok).toBe(true);
     expect(res.building).toMatchObject({ type: 'farm', x: 5, y: 9, level: 1 });
-    expect(save.materials.timber).toBe(12);
+    expect(save.materials.timber).toBe(14);
   });
 
   it('refuses bad input and changes nothing', () => {
@@ -209,9 +209,9 @@ describe('placing, moving and upgrading', () => {
     const save = richSave();
     expect(refuse(save, () => placeBuilding(save, 'farm', 5, 9))).toMatch(/Lena|how/i);
     rescueVillager(save, 'lena');
-    save.materials.timber = 7;
+    save.materials.timber = 5;
     refuse(save, () => placeBuilding(save, 'farm', 5, 9));
-    save.materials.timber = 8;
+    save.materials.timber = 6;
     expect(placeBuilding(save, 'farm', 5, 9).ok).toBe(true);
     save.materials.timber = 100;
     refuse(save, () => placeBuilding(save, 'farm', 1, 13));
@@ -250,7 +250,7 @@ describe('placing, moving and upgrading', () => {
     const { building } = placeBuilding(save, 'farm', 5, 9);
     expect(upgradeBuilding(save, building.id).building.level).toBe(2);
     expect(upgradeBuilding(save, building.id).building.level).toBe(3);
-    expect(save.materials).toMatchObject({ timber: 42, stone: 72, iron: 92 });
+    expect(save.materials).toMatchObject({ timber: 44, stone: 72, iron: 92 });
     refuse(save, () => upgradeBuilding(save, building.id));
     const poor = readySave(8);
     placeBuilding(poor, 'farm', 5, 9);

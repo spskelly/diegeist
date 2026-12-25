@@ -1,7 +1,7 @@
 import { PLAYER_CLASSES, REGEN_FRACTION, FOV_RADIUS, getBiome } from './constants.js';
 import { getEquippedStats } from './inventory.js';
 import { computePlayerMaxHp, getLevelStatBonuses } from './player.js';
-import { ACHIEVEMENTS, persistSaveData } from './progression.js';
+import { ACHIEVEMENTS, persistSaveData, getAchievementBonuses } from './progression.js';
 import { SKILL_TREES, getLevelForXP, getSkillPointsForLevel, resolvePassiveEffects } from './skill-tree.js';
 import { mergeRunEffects } from './town-services.js';
 import { VILLAGER_DEFS } from './town-data.js';
@@ -365,18 +365,9 @@ export function ensureAchievementRecord(game, achievementId) {
 }
 
 export function applyAchievementBonus(game, achievement) {
-  if (!achievement || !achievement.bonus || !game.saveData) return;
-  const bonus = achievement.bonus;
-  if (bonus.type === 'stat' && bonus.stat && bonus.value) {
-    game.saveData.addPermanentStat(bonus.stat, bonus.value);
-    return;
-  }
-  if (bonus.type === 'unlock' && bonus.item) {
-    if (!Array.isArray(game.saveData.shopPurchases)) game.saveData.shopPurchases = [];
-    if (!game.saveData.shopPurchases.includes(`unlock:${bonus.item}`)) {
-      game.saveData.shopPurchases.push(`unlock:${bonus.item}`);
-    }
-  }
+  const record = game.saveData?.achievements?.[achievement?.id];
+  // bonuses are read from the unlocked record (getAchievementBonuses), nothing to copy
+  if (record && achievement.bonus?.scope === 'mage') record.scoped = true;
 }
 
 export function addAchievementProgress(game, achievementId, amount = 1) {
@@ -420,6 +411,12 @@ export function syncMilestoneAchievements(game) {
   if (game.floorNumber >= 10) {
     setAchievementProgress(game, 'deep_dweller', game.floorNumber);
   }
+  const player = game.player;
+  const ironclad = ACHIEVEMENTS.find(a => a.id === 'ironclad').condition;
+  const walked = (game.runSummary?.startFloor || 1) === 1;
+  if (player?.playerClass === ironclad.class && walked && game.floorNumber >= ironclad.floor && (player.damageTaken || 0) < ironclad.count) {
+    setAchievementProgress(game, 'ironclad', ironclad.count);
+  }
 }
 
 export function awardXP(game, amount) {
@@ -461,6 +458,8 @@ export function refreshPassiveEffects(game) {
   const investments = game.saveData?.skillInvestments?.[cls] || {};
   const tree = resolvePassiveEffects(cls, investments);
   game.treePassiveEffects = mergeRunEffects(tree, game.runEffects);
+  // percent points, like the tree
+  game.treePassiveEffects.crit_bonus += getAchievementBonuses(game.saveData, cls).critChance * 100;
 }
 
 export function getFovRadius(game) {
