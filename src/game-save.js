@@ -6,7 +6,7 @@ import { Renderer } from './renderer.js';
 import { MessageLog } from './message-log.js';
 import { createPlayer } from './player.js';
 import { computeFOV } from './fov.js';
-import { SKILL_SLOT_COUNT, BIOME_THEMES, getBiome } from './constants.js';
+import { SKILL_SLOT_COUNT, getBiome } from './constants.js';
 import { updateActiveSkills } from './skills.js';
 import { addToInventory, autoEquipIfSlotEmpty, assignToBelt } from './inventory.js';
 import { createStarterWeapon, createRecallDraught, generateItem, CONSUMABLE_TYPES } from './items.js';
@@ -238,7 +238,6 @@ export function loadRunState(game) {
   game.camera = new Camera(game.canvas.width, game.canvas.height - game.hud.hudHeight, game.getCameraZoom());
   game.renderer = new Renderer(game.canvas, game.sprites, game.camera);
   computeFOV(game.map, game.player.position.x, game.player.position.y, getFovRadius(game));
-  game.sprites?.setBiome?.(BIOME_THEMES[getBiome(game.floorNumber)].palette);
   game.audio?.startAmbient?.(game.floorNumber);
   game._currentAmbientBiome = getBiome(game.floorNumber);
   game.travel = null;

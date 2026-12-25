@@ -570,8 +570,16 @@ describe('drawing', () => {
   };
   const draw = (game) => {
     const ctx = fakeCtx();
+    // canvases made while drawing get their own context, so only the screen is counted
+    const inner = new Proxy({}, {
+      get: (t, k) => (k in t ? t[k] : () => ({ addColorStop() {}, data: new Uint8ClampedArray(1e5) })),
+      set: (t, k, v) => { t[k] = v; return true; },
+    });
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => inner }) });
     const renderer = new Renderer({ width: 800, height: 600, getContext: () => ctx }, { get: () => null }, game.camera);
+    renderer.townSprites = {};
     renderer.render({ map: game.map, player: game.player });
+    vi.unstubAllGlobals();
     return ctx.calls.filter(c => c[0] === 'fillRect').length;
   };
 

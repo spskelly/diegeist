@@ -1,46 +1,43 @@
-import { describe, it, expect } from 'vitest';
-import { SPRITE_DEFINITIONS, TILE_SPRITE_MAP } from '../src/sprites.js';
+import { describe, it, expect, afterEach } from 'vitest';
+import { SpriteRegistry } from '../src/sprites.js';
 
-describe('SpriteDefinitions', () => {
-  it('has definitions for all tile sprites', () => {
-    expect(SPRITE_DEFINITIONS.wall).toBeDefined();
-    expect(SPRITE_DEFINITIONS.floor).toBeDefined();
-    expect(SPRITE_DEFINITIONS.corridor).toBeDefined();
-    expect(SPRITE_DEFINITIONS.door).toBeDefined();
-    expect(SPRITE_DEFINITIONS.door_open).toBeDefined();
-    expect(SPRITE_DEFINITIONS.stairs_down).toBeDefined();
-    expect(SPRITE_DEFINITIONS.water).toBeDefined();
-    expect(SPRITE_DEFINITIONS.trap).toBeDefined();
+// node has no canvas; this one only remembers its size
+function fakeDocument() {
+  const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  return { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+}
+
+afterEach(() => { delete globalThis.document; });
+
+describe('SpriteRegistry', () => {
+  const ready = () => {
+    globalThis.document = fakeDocument();
+    const sprites = new SpriteRegistry();
+    sprites.init();
+    return sprites;
+  };
+  it('gives nothing, rather than throwing, before it is ready', () => {
+    expect(new SpriteRegistry().get('rat')).toBeNull();
   });
-
-  it('has definitions for player class sprites', () => {
-    expect(SPRITE_DEFINITIONS.player_fighter).toBeDefined();
-    expect(SPRITE_DEFINITIONS.player_archer).toBeDefined();
-    expect(SPRITE_DEFINITIONS.player_mage).toBeDefined();
+  it('a plain name gives the first idle frame', () => {
+    const sprites = ready();
+    expect(sprites.get('rat')).toBeTruthy();
+    expect(sprites.get('rat')).toBe(sprites.get('rat', 0));
+    expect(sprites.get('rat', 1)).not.toBe(sprites.get('rat', 0));
   });
-
-  it('each sprite definition has a draw function', () => {
-    for (const [key, def] of Object.entries(SPRITE_DEFINITIONS)) {
-      expect(typeof def.draw).toBe('function');
-    }
+  it('a frame that does not exist falls back to the first', () => {
+    const sprites = ready();
+    expect(sprites.get('rat', 7)).toBe(sprites.get('rat', 0));
+    expect(sprites.get('arrow_projectile', 1)).toBe(sprites.get('arrow_projectile'));
   });
-
-  it('each sprite definition has size 16', () => {
-    for (const [key, def] of Object.entries(SPRITE_DEFINITIONS)) {
-      expect(def.size).toBe(16);
-    }
+  it('unknown and malformed names give null', () => {
+    const sprites = ready();
+    for (const key of ['nope', '', null, undefined, {}]) expect(sprites.get(key)).toBeNull();
   });
-});
-
-describe('TILE_SPRITE_MAP', () => {
-  it('maps tile type IDs to sprite keys', () => {
-    expect(TILE_SPRITE_MAP[0]).toBe('wall');
-    expect(TILE_SPRITE_MAP[1]).toBe('floor');
-    expect(TILE_SPRITE_MAP[2]).toBe('corridor');
-    expect(TILE_SPRITE_MAP[3]).toBe('door');
-    expect(TILE_SPRITE_MAP[4]).toBe('stairs_down');
-    expect(TILE_SPRITE_MAP[5]).toBe('water');
-    expect(TILE_SPRITE_MAP[6]).toBe('trap');
-    expect(TILE_SPRITE_MAP[7]).toBe('door_open');
+  it('makes each silhouette once', () => {
+    const sprites = ready();
+    const rat = sprites.get('rat');
+    expect(sprites.silhouette(rat)).toBe(sprites.silhouette(rat));
+    expect(sprites.silhouette(rat)).not.toBe(rat);
   });
 });

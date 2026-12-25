@@ -1,7 +1,7 @@
 import { TurnSystem } from './turn-system.js';
 import { Camera } from './camera.js';
 import { computeFOV } from './fov.js';
-import { PLAYER_CLASSES, TILE } from './constants.js';
+import { PLAYER_CLASSES, TILE, getBiome } from './constants.js';
 import { MessageLog } from './message-log.js';
 import { InputHandler } from './input.js';
 import { SpriteRegistry } from './sprites.js';
@@ -133,7 +133,7 @@ export class Game {
     this._currentAmbientBiome = null;
     this._settingsSavedAmbientBiome = null;
     this.skillTreeReturnState = 'pauseMenu';
-    this.combatVfx = { floatingTexts: [], projectiles: [] };
+    this.combatVfx = { floatingTexts: [], projectiles: [], lunges: [] };
     initTownFields(this);
     // tap targets registered by the draw functions each frame
     this.ui = { regions: [] };
@@ -1070,7 +1070,10 @@ export class Game {
       return;
     }
 
-    this.renderer.render({ map: this.map, player: this.player });
+    this.renderer.render({
+      map: this.map, player: this.player, biome: getBiome(this.floorNumber), fov: getFovRadius(this),
+      lunges: this.combatVfx.lunges, now: nowMs,
+    });
     drawCombatVfx(this, nowMs);
     // Build XP data for HUD
     let xpData = null;

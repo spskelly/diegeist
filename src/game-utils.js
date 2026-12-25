@@ -281,6 +281,7 @@ function getNowMs() {
 export function clearCombatVfx(game) {
   game.combatVfx.floatingTexts.length = 0;
   game.combatVfx.projectiles.length = 0;
+  game.combatVfx.lunges = [];
 }
 
 export function addFloatingText(game, tileX, tileY, text, color = '#ffffff', durationMs = 900) {
@@ -327,8 +328,21 @@ export function addHitFeedback(game, defender, result, source = 'player') {
   addFloatingText(game, defender.position.x, defender.position.y, `${result.damage}${critSuffix}`, color, 700);
 }
 
+// the attacker leans toward its target; drawn by the renderer, no effect on the turn
+export function addLunge(game, entity, target) {
+  if (!game.combatVfx.lunges) game.combatVfx.lunges = [];
+  game.combatVfx.lunges.push({
+    entity,
+    dx: target.position.x - entity.position.x,
+    dy: target.position.y - entity.position.y,
+    startMs: getNowMs(),
+    durationMs: 200,
+  });
+}
+
 export function addProjectileForDamageType(game, fromEntity, toEntity, damageType) {
   if (!fromEntity || !toEntity) return;
+  addLunge(game, fromEntity, toEntity);
   if (damageType === 'ranged') {
     addProjectile(game,
       fromEntity.position.x,
@@ -352,6 +366,7 @@ export function addProjectileForDamageType(game, fromEntity, toEntity, damageTyp
 
 export function updateCombatVfx(game, nowMs) {
   game.combatVfx.floatingTexts = game.combatVfx.floatingTexts.filter(vfx => nowMs - vfx.startMs < vfx.durationMs);
+  game.combatVfx.lunges = (game.combatVfx.lunges || []).filter(vfx => nowMs - vfx.startMs < vfx.durationMs);
   game.combatVfx.projectiles = game.combatVfx.projectiles.filter(vfx => nowMs - vfx.startMs < vfx.durationMs);
 }
 

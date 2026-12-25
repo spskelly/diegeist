@@ -2,7 +2,7 @@
 // the living town: walking, villagers, talk, build mode, the story queue and the
 // bars. rules live in town-state and town-services, panels in town-screens.
 // every function takes the game, like the other game-* modules.
-import { TILE, TOWN_SIZE, TOWN_MOVE_DELAY, PLAYER_CLASSES, BIOME_THEMES } from './constants.js';
+import { TILE, TOWN_SIZE, TOWN_MOVE_DELAY, PLAYER_CLASSES } from './constants.js';
 import { BUILDING_DEFS, DECOR_DEFS, VILLAGER_DEFS, TOWN_NAME } from './town-data.js';
 import { getTown, getFootprint, getDoorstep, canPlaceBuilding, placeBuilding, moveBuilding, canPlaceDecor, placeDecor, removeDecorAt, previewPlacement, isWishMet, revealWish, deliverWish, claimGifts, getVillagerStatus, getRestoration, isTownHintSeen, markTownHint } from './town-state.js';
 import { rollTownOffers, restoreLostRun } from './town-services.js';
@@ -99,7 +99,6 @@ export function enterTownScene(game, notice = '') {
   game.townVillagers = [];
   syncTownVillagers(game);
   game.townQueue = buildTownQueue(game.saveData);
-  game.sprites?.setTown?.(BIOME_THEMES.town.palette);
   game.syncCameraViewport();
   game.audio?.startAmbientBiome('town');
   game._currentAmbientBiome = 'town';

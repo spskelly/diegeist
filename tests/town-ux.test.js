@@ -598,7 +598,7 @@ describe('a camera between tiles', () => {
 
   it('draws the town and the dungeon', () => {
     const ctx = new Proxy({ measureText: () => ({ width: 10 }) }, {
-      get: (t, k) => k in t ? t[k] : () => ({ addColorStop() {}, data: [] }),
+      get: (t, k) => k in t ? t[k] : () => ({ addColorStop() {}, data: new Uint8ClampedArray(6400) }),
       set: (t, k, v) => { t[k] = v; return true; },
     });
     vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) });
@@ -608,8 +608,14 @@ describe('a camera between tiles', () => {
     const game = { ctx, camera, townMap: map, canvas: { width: 320, height: 320 }, townPlayerPos: { x: 10, y: 20 }, townVillagers: [], saveData: new SaveData() };
     expect(() => drawTownScene(game, 0)).not.toThrow();
     const renderer = new Renderer({ getContext: () => ctx, width: 320, height: 320 }, { get: () => null }, camera);
-    const tiles = { width: 40, height: 40, isVisible: () => true, isExplored: () => true, getTile: (x, y) => { expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); return 0; } };
-    renderer.drawMap(tiles);
+    const tiles = { width: 40, height: 40, isVisible: () => true, isExplored: () => true, entities: [], items: [], getTile: (x, y) => { expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); return 0; } };
+    expect(() => renderer.render({ map: tiles, player: null })).not.toThrow();
+    const hero = { position: { x: 10, y: 20 }, hp: 5, playerClass: 'mage' };
+    renderer.render({ map: tiles, player: hero, now: 0 });
+    hero.position = { x: 11, y: 20 };
+    renderer.render({ map: tiles, player: hero, now: 40 });
+    renderer.render({ map: tiles, player: hero, now: 70 });
+    expect(Number.isInteger(camera.x)).toBe(false);
   });
 });
 

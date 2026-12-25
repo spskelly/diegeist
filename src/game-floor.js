@@ -284,11 +284,6 @@ export function startFloor(game) {
   // Generate the dungeon with biome config
   game.map = generateDungeon(60, 50, archetype, game.floorNumber, theme);
 
-  // Apply biome palette to tile sprites
-  if (game.sprites) {
-    game.sprites.setBiome(theme.palette);
-  }
-
   // Find the start room and place the player at its center
   const startRoom = game.map.rooms.find(r => r.type === 'start');
   if (!startRoom) {
