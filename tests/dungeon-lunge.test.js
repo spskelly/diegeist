@@ -34,6 +34,8 @@ describe('the attack lunge', () => {
     const game = makeGame();
     expect(() => updateCombatVfx(game, 0)).not.toThrow();
     addProjectileForDamageType(game, at(0, 0), at(1, 0), 'melee');
+    // 2026-12-25 failed deploy: on a real clock reading, (start + 260) - start can be 259.99999999999994
+    game.combatVfx.lunges[0].startMs = 1000;
     const { startMs, durationMs } = game.combatVfx.lunges[0];
     updateCombatVfx(game, startMs + durationMs - 1);
     expect(game.combatVfx.lunges).toHaveLength(1);

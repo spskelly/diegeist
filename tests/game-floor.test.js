@@ -89,11 +89,26 @@ describe('handleFloorTransition', () => {
 describe('enemy scaling', () => {
   it('scales hp and stats with floor number', () => {
     const leech = getEnemyBaseTemplatesForFloor(1)[0];
-    const f1 = scaleEnemyTemplate(leech, 1);
-    const f9 = scaleEnemyTemplate(leech, 9);
+    // 2026-12-25 failed deploy: a 4.4% elite roll made the floor 1 leech 31 hp instead of 20, so elites are off here
+    const f1 = scaleEnemyTemplate(leech, 1, 0);
+    const f9 = scaleEnemyTemplate(leech, 9, 0);
     expect(f1.maxHp).toBe(leech.maxHp);
     expect(f9.maxHp).toBeGreaterThan(f1.maxHp * 1.5);
     expect(f9.stats.STR).toBeGreaterThan(f1.stats.STR);
+  });
+
+  it('makes an elite tougher on a winning roll, and never when the chance is zero', () => {
+    const leech = getEnemyBaseTemplatesForFloor(1)[0];
+    const roll = Math.random;
+    try {
+      Math.random = () => 0;
+      expect(scaleEnemyTemplate(leech, 1)).toMatchObject({ isElite: true, maxHp: Math.floor(leech.maxHp * 1.55) });
+      expect(scaleEnemyTemplate(leech, 1, 0)).toMatchObject({ isElite: false, maxHp: leech.maxHp });
+      Math.random = () => 0.999;
+      expect(scaleEnemyTemplate(leech, 9)).toMatchObject({ isElite: false, name: leech.name });
+    } finally {
+      Math.random = roll;
+    }
   });
 
   it('gives every boss a signature key', () => {

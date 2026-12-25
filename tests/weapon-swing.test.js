@@ -94,6 +94,7 @@ describe('a swing in progress', () => {
     addProjectileForDamageType(game, e, { position: { x: 2, y: 1 } }, 'magic');
     const [l] = game.combatVfx.lunges;
     expect(l).toMatchObject({ damageType: 'magic', durationMs: SWING_MS });
+    l.startMs = 1000; // a real clock reading can round (start + 260) - start to just under 260
     updateCombatVfx(game, l.startMs + SWING_MS);
     expect(game.combatVfx.lunges).toEqual([]);
   });
