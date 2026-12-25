@@ -78,3 +78,4 @@ Vitest, `tests/*.test.js`. Tests import directly from `src/` modules (ES module 
 - Constants: `UPPER_SNAKE_CASE`. Classes: `PascalCase`. Functions/variables: `camelCase`
 - Minimal error handling — guard clauses and clamping, not try/catch
 - `dist/` is gitignored; only source and build config are committed
+- `docs/gallery/` is documentation, not part of the build: `index.html` is a standalone tour (`img/`, `vid/`), and `README.md` shows the same `img/` files plus `gif/` copies of the clips, because GitHub does not play repo videos in a README

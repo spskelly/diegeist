@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Diegeist town restoration</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;700&family=Pixelify+Sans:wght@600&display=swap">
+<style>
+:root{color-scheme:dark;--forest:#14271b;--grass:#2f5a2c;--bark:#241812;--ink:#f4efe2;--soft:#d3d8c4;--roof:#e2574a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--forest);color:var(--ink);font:17px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Pixelify Sans","Courier New",monospace;font-weight:600;font-variant-ligatures:none;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5.4vw,52px)}h2{font-size:clamp(28px,3.6vw,38px)}
+h3{font-size:18px;margin:14px 0 4px}p{margin:10px 0 0;max-width:62ch;color:var(--soft)}
+img,video{display:block;width:100%;height:auto}
+.hero{width:100%;max-height:62vh;object-fit:cover;object-position:45% 6%}
+section,header div{padding:clamp(32px,5vw,64px) max(5vw,16px)}
+section>*,header div>*{max-width:1240px;margin-inline:auto}
+header div{background:var(--roof);padding-block:28px}header h1,header p{color:#23100c}header p{max-width:1240px}
+.grass{background:var(--grass)}.grass p{color:#e6edd6}.bark{background:var(--bark)}
+.two,.three,.four{display:grid;gap:clamp(20px,3vw,40px);margin-top:28px;align-items:start}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+figure{margin:0}figure img,figure video{outline:3px solid #0b140d}figcaption p{font-size:16px;margin-top:4px}
+@media(max-width:900px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.two,.three{grid-template-columns:minmax(0,1fr)}.four{gap:20px 14px}}
+footer{padding:24px max(5vw,16px) 40px;background:var(--bark)}footer p{font-size:15px;max-width:1240px;margin-inline:auto}
+</style></head><body>
+<header><img class="hero" src="img/hero.png" alt="Hollowmere fully restored: ten buildings, villagers, a repaired bridge over the river and a purple shrine">
+<div><h1>Hollowmere, restored</h1><p>The town used to be one hut that opened a text menu. Now you walk around it, rescue its people from the dungeon, and rebuild it with what you carry out. This is the town at 100%.</p></div></header>
+
+<section><h2>Bring people home</h2>
+<p>The town sank person by person. Every dungeon floor hides at least one piece of it.</p>
+<div class="two">
+<figure><img src="img/echo.png" alt="The hero beside a glowing white echo in a grassy room"><figcaption><h3>Step on an echo</h3><p>The glow can hold a villager, a decor design, a page of lore or a cache of materials. Villagers follow you and are safe once you take the stairs, recall or win. Die first and they return to their echo.</p></figcaption></figure>
+<figure><img src="img/home.png" alt="Homecoming panel listing five villagers who came home"><figcaption><h3>See what the run was worth</h3><p>Each run ends with a homecoming report: how far you got, what the town gathered, how much is restored, and who came home with which blueprint.</p></figcaption></figure>
+</div></section>
+
+<section class="grass"><h2>Build it your way</h2>
+<p>Ten villagers each remember one building. You choose where it stands, and they have opinions about that.</p>
+<div class="two">
+<figure><img src="img/place.png" alt="Placing a farm, with a green outline, a dashed range box and a line to the river"><figcaption><h3>Place a building</h3><p>The outline turns green on a good spot. Dashed boxes show how far each wish reaches, and the panel says which wishes this spot would grant. Moving a building later is free.</p></figcaption></figure>
+<figure><img src="img/built.png" alt="The young town with five buildings around the square"><figcaption><h3>Watch it fill in</h3><p>Five buildings in, at 26% restored. Buildings have three levels, and paths, trees, lamps, wells and other decor fill the gaps. The broken bridge can be repaired too.</p></figcaption></figure>
+<figure><img src="img/talk.png" alt="Talking to Lena the farmer, with choices to ask about home, use services or leave"><figcaption><h3>Ask about home</h3><p>Talking to villagers reveals hints about their three wishes: where they live, what is nearby, a deed or a delivery. Each wish that holds makes their building 10% stronger.</p></figcaption></figure>
+<figure><img src="img/ledger.png" alt="Ledger showing progress bars for residents, buildings, upgrades, wishes and memories"><figcaption><h3>Track it in the ledger</h3><p>Residents, buildings, upgrades, wishes and memories add up to one restoration figure. Reaching 20% and 45% opens starts on floors 4 and 7, once you have been that deep.</p></figcaption></figure>
+</div></section>
+
+<section class="bark"><h2>Make the next run different</h2>
+<p>Buildings are more than scenery. What you set up in town goes down with you.</p>
+<div class="two">
+<figure><img src="img/forge.png" alt="Forge panel with options to temper a helmet or meld another item into it"><figcaption><h3>Improve gear at the forge</h3><p>Temper an item to raise its main stat, or meld a second item into it. Half the second item's bonuses carry over, and it is destroyed.</p></figcaption></figure>
+<figure><img src="img/tavern.png" alt="Tavern panel offering rumors with a risk and a reward"><figcaption><h3>Follow a rumor</h3><p>The tavern offers a gamble for one run. With Dry Season, potions heal less but dropped gear is better.</p></figcaption></figure>
+<figure><img src="img/shrine.png" alt="Shrine panel listing five blessings"><figcaption><h3>Take a blessing</h3><p>The shrine offers one bonus for the run, such as more damage, more health, or extra materials and essence. Level 2 makes blessings stronger, and level 3 lets you carry two.</p></figcaption></figure>
+<figure><img src="img/gate.png" alt="Gate panel summarizing start floor, rank, brews, blessings and rumor"><figcaption><h3>Check it all at the gate</h3><p>Pick a starting floor and difficulty rank, then review your brews, blessing, tomes, rumor and bounties before you descend.</p></figcaption></figure>
+</div></section>
+
+<section><h2>More doors to knock on</h2>
+<p>Four more buildings with something to do between runs.</p>
+<div class="two">
+<figure><img src="img/market.png" alt="Market panel with gear, a scroll and a potion for sale, and a material trade below"><figcaption><h3>Shop and trade at the market</h3><p>The stock changes after each run, and purchases go to your stash. Thessa also swaps materials: 4 for 1 at first, down to 2 for 1 at level 3.</p></figcaption></figure>
+<figure><img src="img/library.png" alt="Library panel listing tomes and their costs"><figcaption><h3>Study at the library</h3><p>Pay for a tome once and keep it: more critical hits, better dodging, healing on a kill. The library level sets how many work at the same time.</p></figcaption></figure>
+<figure><img src="img/barracks.png" alt="Barracks panel showing a damage drill and three bounties"><figcaption><h3>Take a bounty at the barracks</h3><p>Bounties set a goal for one descent and pay essence and materials. Drills add damage on every run.</p></figcaption></figure>
+<figure><img src="img/apothecary.png" alt="Apothecary panel listing brews and their costs"><figcaption><h3>Pack brews at the apothecary</h3><p>Mira makes potions, bombs and the Recall Draught. Higher levels add stronger recipes and let you pack more.</p></figcaption></figure>
+</div></section>
+
+<section class="bark"><h2>Three that run themselves, and one that never fills up</h2>
+<p>The farm, mine and watchtower need no visits. The beacon takes whatever you have left over.</p>
+<div class="two">
+<figure><img src="img/farm.png" alt="Farm panel: more max HP, plus timber and stone per run"><figcaption><h3>The farm</h3><p>A meal before every descent raises your maximum health. Timber comes home after each run, and stone from level 2.</p></figcaption></figure>
+<figure><img src="img/mine.png" alt="Mine panel: stone, iron and crystal per run"><figcaption><h3>The mine</h3><p>Stone and iron are dug while you are away. Crystal joins them from level 2.</p></figcaption></figure>
+<figure><img src="img/watchtower.png" alt="Watchtower panel: 35 percent of each floor mapped and echoes marked"><figcaption><h3>The watchtower</h3><p>Part of every floor starts mapped. Level 2 marks echoes, and level 3 reveals traps.</p></figcaption></figure>
+<figure><img src="img/beacon.png" alt="Beacon panel at level 4 with rows for feeding each material"><figcaption><h3>The beacon</h3><p>Feed it any material or essence. Every level adds 2% to the essence you earn, and there is no top level.</p></figcaption></figure>
+</div></section>
+
+<section class="grass"><h2>Go home, then go back</h2>
+<p>A Recall Draught takes you to town in the middle of a run with everything you carry. It will not work with an enemy next to you.</p>
+<div class="two">
+<figure><img src="img/recall.png" alt="Arriving at the town gate after a recall as the narrator describes Grist coming home"><figcaption><h3>Step out of the dungeon</h3><p>Materials and essence are banked, and any villagers following you are home for good.</p></figcaption></figure>
+<figure><img src="img/portal.png" alt="Gate panel with Return through the portal as the first option"><figcaption><h3>Return through the portal</h3><p>The gate keeps your place until you are ready. Starting a new descent instead closes the portal and ends the old run.</p></figcaption></figure>
+</div></section>
+
+<section class="bark"><h2>The dungeon now matches the town</h2>
+<p>Every floor, creature, item and menu was redrawn. The rules are the same, and the art is still drawn in code, with no image files.</p>
+<div class="two">
+<figure><img src="img/d-old.png" alt="The old dungeon: flat blue floor, small figures and yellow squares for items"><figcaption><h3>Before</h3><p>Floor 8 in the old look. Items on the ground were yellow squares.</p></figcaption></figure>
+<figure><img src="img/d-dungeon.png" alt="The same room now: stone slabs, brick walls with torches, skeletons, bones and item icons"><figcaption><h3>After</h3><p>The same room now. Walls have height, torches give light, and you can see what an item is before you pick it up.</p></figcaption></figure>
+<figure><img src="img/d-wilds.png" alt="A grassy room with mossy walls, ponds, slimes and worms"><figcaption><h3>Floors 1 to 3: the Wilds</h3><p>Grass, ponds and old stone under ivy.</p></figcaption></figure>
+<figure><img src="img/d-cave.png" alt="A brown cave room with timber walls, bats and a rat"><figcaption><h3>Floors 4 to 6: the Cave</h3><p>Packed earth and timber supports, with bats overhead.</p></figcaption></figure>
+<figure><img src="img/d-eldritch.png" alt="A purple room with violet torches and red imps"><figcaption><h3>Floor 10: the last one</h3><p>Violet torches, and eyes in the floor.</p></figcaption></figure>
+<figure><img src="img/d-boss.png" alt="The Bone Lord, twice the size of the archer, inside a red floor border"><figcaption><h3>Bosses stand out</h3><p>The Bone Lord on floor 9. A red border marks every boss chamber.</p></figcaption></figure>
+<figure><img src="img/d-bag.png" alt="Inventory panel in brown and gold with item icons"><figcaption><h3>Menus in brown and gold</h3><p>The bag, stats, map, skill tree and bottom bar share the town's colors.</p></figcaption></figure>
+<figure><img src="img/d-start.png" alt="Start screen with portraits for the fighter, archer and mage in front of the forest gate"><figcaption><h3>A new front door</h3><p>The start screen shows the gate in the forest, with a portrait for each class.</p></figcaption></figure>
+</div></section>
+
+<section class="grass"><h2>See it move</h2>
+<p>Short loops recorded from the game.</p>
+<div class="two">
+<figure><video src="vid/weapons.mp4" poster="vid/weapons.jpg" width="1120" height="700" muted loop playsinline controls preload="metadata" aria-label="A fighter attacks zombies on both sides with seven weapons in turn"></video><figcaption><h3>Weapons swing</h3><p>Sword, greataxe, dagger, longbow, crossbow, staff and wand. The weapon in hand uses the same picture as its icon in the bag.</p></figcaption></figure>
+<figure><video src="vid/fight.mp4" poster="vid/fight.jpg" width="1120" height="700" muted loop playsinline controls preload="metadata" aria-label="A fighter surrounded by four skeletons with swords"></video><figcaption><h3>Enemies swing back</h3><p>Skeletons close in with swords of their own. Hits flash white, and the defeated break apart.</p></figcaption></figure>
+<figure><video src="vid/boss.mp4" poster="vid/boss.jpg" width="1120" height="700" muted loop playsinline controls preload="metadata" aria-label="A fighter with a greataxe trades blows with the horned Void Tyrant"></video><figcaption><h3>The Void Tyrant</h3><p>The last boss, twice the size of the hero, in the red-bordered chamber on floor 10.</p></figcaption></figure>
+<figure><video src="vid/walk.mp4" poster="vid/walk.jpg" width="1120" height="700" muted loop playsinline controls preload="metadata" aria-label="A mage walks from a torchlit room along a corridor into a new room"></video><figcaption><h3>Light travels with you</h3><p>Explored rooms dim behind the mage, and doors open onto rooms you have not seen. This one has an archer in it.</p></figcaption></figure>
+<figure><video src="vid/echo.mp4" poster="vid/echo.jpg" width="1120" height="700" muted loop playsinline controls preload="metadata" aria-label="An archer steps on a white glow and a villager appears and follows"></video><figcaption><h3>Someone in the echo</h3><p>Step on the glow, and the villager inside follows you around the floor.</p></figcaption></figure>
+<figure><video src="vid/town.mp4" poster="vid/town.jpg" width="1120" height="700" muted loop playsinline controls preload="metadata" aria-label="Villagers stroll between buildings beside a flowing river"></video><figcaption><h3>An ordinary day in town</h3><p>Villagers wander near their homes while the river runs past.</p></figcaption></figure>
+</div></section>
+
+<section><h2>All of it works on a phone</h2>
+<p>Tap to walk, talk, build and shop. These were captured at 390 by 844 pixels.</p>
+<div class="four">
+<figure><img src="img/p-town.png" alt="Restored town on a phone screen"><figcaption><h3>The town</h3><p>Tap a person or building to walk over and use it.</p></figcaption></figure>
+<figure><img src="img/p-build.png" alt="Placing the tavern on a phone screen"><figcaption><h3>Building</h3><p>Tap to aim, then tap the outline to confirm.</p></figcaption></figure>
+<figure><img src="img/p-dungeon.png" alt="A floor 7 dungeon room on a phone screen"><figcaption><h3>The dungeon</h3><p>The same art and lighting, with buttons along the bottom.</p></figcaption></figure>
+<figure><img src="img/p-talk.png" alt="Talking to Lena on a phone screen"><figcaption><h3>Talking</h3><p>Every villager has a portrait and their own lines.</p></figcaption></figure>
+</div></section>
+<footer><p>Screenshots and clips are from the real game, using test saves and staged rooms to reach these states quickly. Most are cropped. In the clips the hero has extra health.</p></footer>
+<script>
+// play only what is on screen, and nothing on its own when reduced motion is on
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const seen=new IntersectionObserver(list=>{for(const e of list){if(!e.isIntersecting)e.target.pause();else if(!calm.matches)e.target.play().catch(()=>{});}},{threshold:.35});
+document.querySelectorAll('video').forEach(v=>seen.observe(v));
+</script></body></html>

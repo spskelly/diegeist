@@ -1,6 +1,66 @@
 # Diegeist
 
-Tile-based roguelite dungeon crawler built in vanilla JavaScript. Outputs a single HTML file that runs as an installable PWA.
+![Hollowmere fully restored: ten buildings, villagers, a repaired bridge and a purple shrine](docs/gallery/img/hero.png)
+
+A tile-based roguelite dungeon crawler in vanilla JavaScript. Fight down ten floors, bring lost villagers home, and rebuild their town with what you carry out. The whole game is one HTML file that also installs as an app and plays offline. All the art is drawn in code.
+
+### [Play Diegeist in your browser](https://spskelly.github.io/diegeist)
+
+Keyboard, mouse or touch. Nothing to install.
+
+## See it move
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/gif/weapons.gif" alt="A fighter attacks zombies on both sides with seven weapons in turn" width="100%"><br><b>Weapons swing</b><br>Sword, greataxe, dagger, longbow, crossbow, staff and wand.</td>
+<td width="50%" valign="top"><img src="docs/gallery/gif/fight.gif" alt="A fighter surrounded by four skeletons with swords" width="100%"><br><b>Enemies swing back</b><br>Hits flash white, and the defeated break apart.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/gif/boss.gif" alt="A fighter with a greataxe trades blows with the horned Void Tyrant" width="100%"><br><b>The Void Tyrant</b><br>The last boss, waiting on floor 10.</td>
+<td width="50%" valign="top"><img src="docs/gallery/gif/walk.gif" alt="A mage walks from a torchlit room along a corridor into a new room" width="100%"><br><b>Light travels with you</b><br>Explored rooms dim behind you, and every door hides what is next.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/gif/echo.gif" alt="An archer steps on a white glow and a villager appears and follows" width="100%"><br><b>Someone in the echo</b><br>Step on the glow, and the villager inside follows you. Get them out alive.</td>
+<td width="50%" valign="top"><img src="docs/gallery/gif/town.gif" alt="Villagers stroll between buildings beside a flowing river" width="100%"><br><b>An ordinary day in town</b><br>Villagers wander near their homes while the river runs past.</td>
+</tr>
+</table>
+
+## Rebuild the town
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/img/place.png" alt="Placing a farm, with a green outline, a dashed range box and a line to the river" width="100%"><br><b>Build it your way</b><br>Ten villagers each remember one building. You choose where it stands, and they have opinions about that.</td>
+<td width="50%" valign="top"><img src="docs/gallery/img/talk.png" alt="Talking to Lena the farmer, with choices to ask about home, use services or leave" width="100%"><br><b>Ask about home</b><br>Each villager has three wishes. Every wish that holds makes their building stronger.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/img/forge.png" alt="Forge panel with options to temper a helmet or meld another item into it" width="100%"><br><b>Prepare the next run</b><br>Temper gear, pack brews, take a blessing or follow a risky rumor.</td>
+<td width="50%" valign="top"><img src="docs/gallery/img/gate.png" alt="Gate panel summarizing start floor, rank, brews, blessings and rumor" width="100%"><br><b>Choose how deep to start</b><br>Pick a starting floor and a difficulty rank at the gate, then go back down.</td>
+</tr>
+</table>
+
+## Explore the dungeon
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/img/d-wilds.png" alt="A grassy room with mossy walls, ponds, slimes and worms" width="100%"><br><b>The Wilds, floors 1 to 3</b><br>Grass, ponds and old stone under ivy.</td>
+<td width="50%" valign="top"><img src="docs/gallery/img/d-cave.png" alt="A brown cave room with timber walls, bats and a rat" width="100%"><br><b>The Cave, floors 4 to 6</b><br>Packed earth and timber supports, with bats overhead.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/gallery/img/d-dungeon.png" alt="Stone slabs, brick walls with torches, skeletons, bones and item icons" width="100%"><br><b>The Dungeon, floors 7 to 9</b><br>Brick, bones and torchlight.</td>
+<td width="50%" valign="top"><img src="docs/gallery/img/d-eldritch.png" alt="A purple room with violet torches and red imps" width="100%"><br><b>Floor 10</b><br>Violet torches, and eyes in the floor.</td>
+</tr>
+</table>
+
+## On a phone
+
+<p>
+<img src="docs/gallery/img/p-town.png" alt="Restored town on a phone screen" width="24%">
+<img src="docs/gallery/img/p-build.png" alt="Placing the tavern on a phone screen" width="24%">
+<img src="docs/gallery/img/p-dungeon.png" alt="A floor 7 dungeon room on a phone screen" width="24%">
+<img src="docs/gallery/img/p-talk.png" alt="Talking to Lena on a phone screen" width="24%">
+</p>
+
+Pictures and clips are from the real game, using test saves and staged rooms; in the clips the hero has extra health. The full tour, with every building, is a standalone page: clone the repo and open [`docs/gallery/index.html`](docs/gallery/index.html).
 
 ## Current Status
 
@@ -11,7 +71,7 @@ Playable game with the v1 core loop, resources, skill trees and the town restora
 - Procedural dungeon generation (BSP room archetypes, corridors, start/boss/special rooms)
 - Turn-based energy system
 - Melee, ranged, and magic combat with crit, dodge, and floor scaling
-- Six enemy AI behaviours (wander, rushdown, ambush, summoner with minion cap, kiting, patrol)
+- Six enemy AI behaviors (wander, rushdown, ambush, summoner with minion cap, kiting, patrol)
 - FOV / line-of-sight with exploration fog
 - Loot drops with rarity tiers, gear-bound skills, belt consumables with auto-refill
 - Combined inventory UI with inspect panel, compare panel, and character stats overlay
@@ -55,9 +115,7 @@ Hollowmere sank, person by person and house by house. Between runs you walk what
 - **Ranks:** winning at your highest rank unlocks the next, up to rank 10. Enemies are tougher and essence is greater.
 - **Beacon:** takes any material or essence without limit, and each level adds 2% essence gain.
 
-## Play
-
-[**Play Diegeist**](https://spskelly.github.io/diegeist) — hosted on GitHub Pages. No install, no build, no server required.
+## Install
 
 When served over HTTPS the game is installable as a desktop/mobile app via your browser's install prompt.
 
@@ -171,8 +229,8 @@ npx serve dist
 ## Project Structure
 
 ```
-src/               41 modules: the game source
-tests/             35 test files (Vitest)
+src/               46 modules: the game source
+tests/             45 test files (Vitest)
 scripts/playtest.mjs   headless playthrough (Playwright)
 scripts/town-sim.mjs   seeded town economy simulation
 template.html      HTML shell with PWA meta tags and SW registration
@@ -183,6 +241,7 @@ dist/              build output (gitignored)
   manifest.json    web app manifest
   icon.svg         placeholder app icon
 docs/              specs, plans, research and town tuning
+docs/gallery/      standalone picture and video tour, also used by this README
 ```
 
 ## Build System
