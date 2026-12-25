@@ -1,7 +1,9 @@
 import { STAT_NAMES, SKILL_SLOT_COUNT } from './constants.js';
 import { VILLAGER_DEFS } from './town-data.js';
 import { SKILL_SLOT_KEYS } from './skills.js';
-import { registerRegion, drawButton } from './ui.js';
+import { registerRegion, drawButton, UI_THEME, themeFrame, themeBar, themeRatio, themeIcon } from './ui.js';
+import { getItemSpriteKey } from './dungeon-sprites.js';
+import { MATERIALS } from './resources.js';
 import { fitTownText } from './town-screens.js';
 
 const STATUS_EFFECT_LABELS = {
@@ -72,10 +74,15 @@ export class HUD {
     this.hudHeight = Math.round(this.baseHudHeight * this.uiScale);
   }
 
-  drawBeltIcon(ctx, item, x, y, size) {
-    ctx.fillStyle = '#242a32';
+  drawBeltIcon(ctx, item, x, y, size, sprites = null) {
+    ctx.fillStyle = UI_THEME.well;
     ctx.fillRect(x, y, size, size);
     if (!item) return;
+    const sprite = sprites?.get(getItemSpriteKey(item));
+    if (sprite) {
+      ctx.drawImage(sprite, x + 1, y + 1, size - 2, size - 2);
+      return;
+    }
 
     const effect = item.effect || '';
     if (effect === 'heal') {
@@ -141,7 +148,7 @@ export class HUD {
   }
 
   drawSkillIcon(ctx, skill, x, y, size) {
-    ctx.fillStyle = '#202833';
+    ctx.fillStyle = UI_THEME.well;
     ctx.fillRect(x, y, size, size);
     if (!skill) return;
 
@@ -173,10 +180,13 @@ export class HUD {
     const y = this.canvasHeight - this.hudHeight;
     const stats = derivedStats || player.stats;
 
-    ctx.fillStyle = '#111118';
+    ctx.fillStyle = UI_THEME.panel;
     ctx.fillRect(0, y, this.canvasWidth, this.hudHeight);
-    ctx.fillStyle = '#333';
-    ctx.fillRect(0, y, this.canvasWidth, 1);
+    // carved top edge, lit from above
+    [UI_THEME.outline, UI_THEME.frame, UI_THEME.frameDim].forEach((color, i) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, y + i, this.canvasWidth, 1);
+    });
 
     const slotSize = Math.round(26 * s);
     const slotGap = Math.round(7 * s);
@@ -200,85 +210,65 @@ export class HUD {
     const hpBarY = y + Math.round(10 * s);
     const hpBarW = Math.min(Math.round(200 * s), Math.round(leftAreaW * 0.55));
     const hpBarH = Math.round(18 * s);
-    const hpRatio = player.hp / player.maxHp;
+    const hpRatio = themeRatio(player.hp, player.maxHp);
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, y, leftAreaW, this.hudHeight);
     ctx.clip();
 
-    ctx.fillStyle = '#400';
-    ctx.fillRect(hpBarX, hpBarY, hpBarW, hpBarH);
-
-    const hpColor = hpRatio > 0.5 ? '#0c0' : hpRatio > 0.25 ? '#cc0' : '#c00';
-    ctx.fillStyle = hpColor;
-    ctx.fillRect(hpBarX, hpBarY, hpBarW * hpRatio, hpBarH);
-
-    ctx.fillStyle = '#fff';
-    ctx.font = `${Math.round(12 * s)}px monospace`;
-    ctx.fillText(`HP: ${player.hp}/${player.maxHp}`, hpBarX + Math.round(5 * s), hpBarY + Math.round(14 * s));
+    const hpColor = hpRatio > 0.5 ? UI_THEME.hpHigh : hpRatio > 0.25 ? UI_THEME.hpMid : UI_THEME.hpLow;
+    themeBar(ctx, hpBarX, hpBarY, hpBarW, hpBarH, hpRatio, hpColor, UI_THEME.hpBack);
+    ctx.font = `bold ${Math.round(12 * s)}px monospace`;
+    const hpText = `HP: ${player.hp}/${player.maxHp}`;
+    ctx.fillStyle = UI_THEME.outline;
+    ctx.fillText(hpText, hpBarX + Math.round(5 * s) + 1, hpBarY + Math.round(14 * s) + 1);
+    ctx.fillStyle = UI_THEME.text;
+    ctx.fillText(hpText, hpBarX + Math.round(5 * s), hpBarY + Math.round(14 * s));
 
     const infoX = hpBarX + hpBarW + Math.round(12 * s);
-    ctx.fillStyle = '#d9e1ea';
     ctx.font = `${Math.round(12 * s)}px monospace`;
     if (narrow) {
       ctx.fillText(`F${player.floorNumber} ${player.gold}e`, infoX, hpBarY + Math.round(14 * s));
     } else {
       ctx.fillText(`Floor ${player.floorNumber}`, infoX, hpBarY + Math.round(14 * s));
+      ctx.fillStyle = UI_THEME.amber;
       ctx.fillText(`Essence ${player.gold}`, infoX + Math.round(90 * s), hpBarY + Math.round(14 * s));
     }
 
-    // Run materials
-    if (runMaterials) {
-      const matNames = { timber: 'TMB', stone: 'STN', iron: 'IRN', crystal: 'CRY', aether: 'ATH' };
-      const matColors = { timber: '#c4a05a', stone: '#b8b8a8', iron: '#8eaaba', crystal: '#b48ee8', aether: '#d8b4ff' };
-      let matX = infoX;
-      const matY = hpBarY + Math.round(32 * s);
-      ctx.font = `bold ${Math.round(12 * s)}px monospace`;
-      for (const [key, abbr] of Object.entries(matNames)) {
-        const val = runMaterials[key] || 0;
-        if (val === 0) continue;
-        ctx.fillStyle = '#000000';
-        const label = `${abbr}:${val}`;
-        ctx.fillText(label, matX + 1, matY + 1);
-        ctx.fillStyle = matColors[key];
-        ctx.fillText(label, matX, matY);
-        matX += ctx.measureText(label).width + Math.round(12 * s);
-      }
+    // XP bar: beside the level, or under the health bar where width is tight
+    const rowY = hpBarY + Math.round(31 * s);
+    let rowX = infoX;
+    if (xpData) {
+      ctx.fillStyle = UI_THEME.text;
+      ctx.font = `${Math.round(11 * s)}px monospace`;
+      ctx.fillText(`Lv${xpData.level}`, hpBarX, rowY);
+      if (narrow) rowX = hpBarX + Math.round(34 * s);
+      const xpX = narrow ? hpBarX : hpBarX + Math.round(40 * s);
+      const xpY = narrow ? hpBarY + hpBarH + Math.round(2 * s) : rowY - Math.round(8 * s);
+      const xpW = narrow ? hpBarW : Math.max(20, Math.min(Math.round(100 * s), hpBarW - Math.round(40 * s)));
+      themeBar(ctx, xpX, xpY, xpW, Math.round((narrow ? 3 : 6) * s), xpData.progress === null ? 1 : xpData.progress, UI_THEME.amber);
     }
 
-    // XP bar
-    if (xpData) {
-      const xpBarStartX = hpBarX;
-      const xpBarStartY = hpBarY + Math.round(31 * s);
-      ctx.fillStyle = '#d9e1ea';
-      ctx.font = `${Math.round(11 * s)}px monospace`;
-      ctx.fillText(`Lv${xpData.level}`, xpBarStartX, xpBarStartY);
-
-      const xpBStartX = xpBarStartX + Math.round(40 * s);
-      const xpBW = Math.max(20, Math.min(Math.round(100 * s), hpBarW - Math.round(40 * s)));
-      const xpBH = Math.round(5 * s);
-
-      ctx.fillStyle = '#1a2030';
-      ctx.fillRect(xpBStartX, xpBarStartY - Math.round(8 * s), xpBW, xpBH);
-      if (xpData.progress !== null) {
-        ctx.fillStyle = '#ffd700';
-        ctx.fillRect(xpBStartX, xpBarStartY - Math.round(8 * s), xpBW * xpData.progress, xpBH);
-      } else {
-        ctx.fillStyle = '#ffd700';
-        ctx.fillRect(xpBStartX, xpBarStartY - Math.round(8 * s), xpBW, xpBH);
+    // run materials, with the town's icons
+    if (runMaterials) {
+      ctx.font = `bold ${Math.round(10 * s)}px monospace`;
+      for (const key of MATERIALS) {
+        const val = runMaterials[key] || 0;
+        if (val === 0) continue;
+        themeIcon(ctx, key, rowX, rowY - 10);
+        ctx.fillStyle = UI_THEME.text;
+        ctx.fillText(`${val}`, rowX + 13, rowY);
+        rowX += 13 + ctx.measureText(`${val}`).width + Math.round(4 * s);
       }
     }
 
     // end of the clipped left column; the panel and buttons draw unclipped
     ctx.restore();
 
-    ctx.fillStyle = '#19202a';
-    ctx.fillRect(rightPanelX, rightPanelY, rightPanelW, rightPanelH);
-    ctx.strokeStyle = '#3d4b59';
-    ctx.strokeRect(rightPanelX, rightPanelY, rightPanelW, rightPanelH);
+    themeFrame(ctx, rightPanelX, rightPanelY, rightPanelW, rightPanelH, UI_THEME.row, UI_THEME.frame);
 
-    ctx.fillStyle = '#90a0b0';
+    ctx.fillStyle = UI_THEME.amber;
     ctx.font = `${Math.round(10 * s)}px monospace`;
     const draught = player.belt.findIndex(i => i?.effect === 'recall');
     ctx.fillText(draught === -1 ? 'BELT' : `BELT  ${draught + 1}: Recall`, beltX, beltY - Math.round(5 * s));
@@ -286,10 +276,9 @@ export class HUD {
 
     for (let i = 0; i < player.belt.length; i++) {
       const slotX = beltX + i * (slotSize + slotGap);
-      ctx.strokeStyle = '#5a6673';
-      ctx.strokeRect(slotX, beltY, slotSize, slotSize);
-      this.drawBeltIcon(ctx, player.belt[i], slotX + 1, beltY + 1, slotSize - 2);
-      ctx.fillStyle = '#d3dde7';
+      themeFrame(ctx, slotX, beltY, slotSize, slotSize, UI_THEME.well, player.belt[i] ? UI_THEME.frame : UI_THEME.frameDim);
+      this.drawBeltIcon(ctx, player.belt[i], slotX + 2, beltY + 2, slotSize - 4, game?.sprites);
+      ctx.fillStyle = UI_THEME.muted;
       ctx.font = `${Math.round(10 * s)}px monospace`;
       ctx.fillText(`${i + 1}`, slotX + Math.round(3 * s), beltY + slotSize - Math.round(3 * s));
       if (game) registerRegion(game, slotX, beltY, slotSize, slotSize, { type: 'belt', slot: i });
@@ -297,7 +286,7 @@ export class HUD {
       const count = player.belt[i]?.count || 0;
       if (count > 1) {
         const label = `x${count}`;
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = UI_THEME.text;
         ctx.fillText(label, slotX + slotSize - ctx.measureText(label).width - Math.round(2 * s), beltY + Math.round(10 * s));
       }
     }
@@ -306,18 +295,19 @@ export class HUD {
     for (let i = 0; i < SKILL_SLOT_COUNT; i++) {
       const slotX = skillX + i * (slotSize + slotGap);
       const skill = skills[i] || null;
-      ctx.strokeStyle = skill?.isTreeSkill ? '#8a6a3a' : '#5a6673';
-      ctx.strokeRect(slotX, skillY, slotSize, slotSize);
-      this.drawSkillIcon(ctx, skill, slotX + 1, skillY + 1, slotSize - 2);
-      ctx.fillStyle = '#d3dde7';
+      themeFrame(ctx, slotX, skillY, slotSize, slotSize, UI_THEME.well, skill?.isTreeSkill ? UI_THEME.amber : skill ? UI_THEME.frame : UI_THEME.frameDim);
+      this.drawSkillIcon(ctx, skill, slotX + 2, skillY + 2, slotSize - 4);
+      ctx.fillStyle = UI_THEME.muted;
       ctx.font = `${Math.round(10 * s)}px monospace`;
       ctx.fillText(SKILL_SLOT_KEYS[i], slotX + Math.round(3 * s), skillY + slotSize - Math.round(3 * s));
       if (game) registerRegion(game, slotX, skillY, slotSize, slotSize, { type: 'skill', slot: i });
       if (skill && skill.currentCooldown > 0) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-        ctx.fillRect(slotX + 1, skillY + 1, slotSize - 2, slotSize - 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `${Math.round(11 * s)}px monospace`;
+        // the shade drains as the skill comes back
+        const left = themeRatio(skill.currentCooldown, skill.cooldown) || 1;
+        ctx.fillStyle = UI_THEME.shade;
+        ctx.fillRect(slotX + 1, skillY + 1, slotSize - 2, Math.round((slotSize - 2) * left));
+        ctx.fillStyle = UI_THEME.text;
+        ctx.font = `bold ${Math.round(11 * s)}px monospace`;
         ctx.fillText(`${skill.currentCooldown}`, slotX + Math.round(8 * s), skillY + Math.round(16 * s));
       }
     }
@@ -329,7 +319,7 @@ export class HUD {
     ctx.clip();
 
     const statLine = STAT_NAMES.map(stat => `${stat}:${stats[stat] || 0}`).join(narrow ? ' ' : '  ');
-    ctx.fillStyle = '#b6c2cd';
+    ctx.fillStyle = UI_THEME.muted;
     ctx.font = `${Math.round((narrow ? 10 : 11) * s)}px monospace`;
     ctx.fillText(statLine, Math.round(12 * s), y + Math.round(55 * s));
 
@@ -342,7 +332,7 @@ export class HUD {
         return e.turnsRemaining < 900 ? `${label}(${e.turnsRemaining})` : label;
       });
       if (followers.length > 0) buffStrs.unshift(`With you: ${followers.map(id => VILLAGER_DEFS[id]?.name || id).join(', ')}`);
-      ctx.fillStyle = '#7ad1a0';
+      ctx.fillStyle = UI_THEME.met;
       ctx.fillText(fitTownText(ctx, buffStrs.join('  '), leftAreaW - Math.round(12 * s)), Math.round(12 * s), y + Math.round(69 * s));
     }
 
@@ -358,14 +348,14 @@ export class HUD {
     const rows = layoutHudLog(ctx, messages, widths);
     for (let i = 0; i < rows.length; i++) {
       const { color } = messages[rows[i].message];
-      const alpha = rows[i].message === messages.length - 1 ? 1.0 : 0.5 + (rows[i].message / messages.length) * 0.3;
+      const alpha = rows[i].message === messages.length - 1 ? 1.0 : 0.65 + (rows[i].message / messages.length) * 0.2;
       if (color) {
         const r = parseInt(color.slice(1, 3), 16);
         const g = parseInt(color.slice(3, 5), 16);
         const b = parseInt(color.slice(5, 7), 16);
         ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
       } else {
-        ctx.fillStyle = `rgba(200, 200, 200, ${alpha})`;
+        ctx.fillStyle = `rgba(234, 223, 198, ${alpha})`;
       }
       ctx.fillText(rows[i].text, Math.round(12 * s), messageStartY + i * messageLineH);
     }
@@ -394,7 +384,7 @@ export class HUD {
         bx += btnW + gap;
       }
     } else {
-      ctx.fillStyle = '#7f8a94';
+      ctx.fillStyle = UI_THEME.muted;
       ctx.font = `${Math.round(11 * s)}px monospace`;
       ctx.fillText('Move: Arrows  Attack: WASD  Wait: Space  Pickup: G  Skills: Q/E/R/F  Belt: ' + player.belt.map((_, i) => i + 1).join('/'), Math.round(12 * s), y + this.hudHeight - Math.round(10 * s));
     }
