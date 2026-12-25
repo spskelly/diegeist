@@ -297,6 +297,25 @@ export function generateConsumable(floorLevel) {
   };
 }
 
+// town brew, never part of the random consumable table
+export function createRecallDraught() {
+  return {
+    id: `item_${nextItemId++}`,
+    name: 'Recall Draught',
+    type: 'consumable',
+    rarity: 'uncommon',
+    slot: null,
+    statBonuses: {},
+    skill: null,
+    effect: 'recall',
+    magnitude: 1,
+    floorLevel: 1,
+    description: 'Return to Hollowmere and hold the way open.',
+    sprite: 'consumable',
+    stackable: true,
+  };
+}
+
 export function createStarterWeapon(classKey) {
   const template = STARTER_CLASS_WEAPONS[classKey];
   if (!template) return null;

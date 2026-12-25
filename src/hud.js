@@ -1,4 +1,5 @@
 import { STAT_NAMES, SKILL_SLOT_COUNT } from './constants.js';
+import { VILLAGER_DEFS } from './town-data.js';
 import { SKILL_SLOT_KEYS } from './skills.js';
 import { registerRegion, drawButton } from './ui.js';
 
@@ -233,7 +234,7 @@ export class HUD {
     ctx.fillText('BELT', beltX, beltY - Math.round(5 * s));
     ctx.fillText('SKILLS', skillX, skillY - Math.round(5 * s));
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < player.belt.length; i++) {
       const slotX = beltX + i * (slotSize + slotGap);
       ctx.strokeStyle = '#5a6673';
       ctx.strokeRect(slotX, beltY, slotSize, slotSize);
@@ -282,13 +283,15 @@ export class HUD {
     ctx.font = `${Math.round((narrow ? 10 : 11) * s)}px monospace`;
     ctx.fillText(statLine, Math.round(12 * s), y + Math.round(50 * s));
 
-    // Active status effects
-    if (player.statusEffects && player.statusEffects.length > 0) {
+    // followers and active status effects share a line
+    const followers = game?.followers || [];
+    if (followers.length > 0 || player.statusEffects?.length > 0) {
       ctx.font = `${Math.round(10 * s)}px monospace`;
-      const buffStrs = player.statusEffects.map(e => {
+      const buffStrs = (player.statusEffects || []).map(e => {
         const label = STATUS_EFFECT_LABELS[e.type] || e.type;
         return e.turnsRemaining < 900 ? `${label}(${e.turnsRemaining})` : label;
       });
+      if (followers.length > 0) buffStrs.unshift(`With you: ${followers.map(id => VILLAGER_DEFS[id]?.name || id).join(', ')}`);
       ctx.fillStyle = '#7ad1a0';
       ctx.fillText(buffStrs.join('  '), Math.round(12 * s), y + Math.round(62 * s));
     }
@@ -336,7 +339,7 @@ export class HUD {
     } else {
       ctx.fillStyle = '#7f8a94';
       ctx.font = `${Math.round(11 * s)}px monospace`;
-      ctx.fillText('Move: Arrows  Attack: WASD  Wait: Space  Pickup: G  Skills: Q/E/R/F  Belt: 1/2/3', Math.round(12 * s), y + this.hudHeight - Math.round(10 * s));
+      ctx.fillText('Move: Arrows  Attack: WASD  Wait: Space  Pickup: G  Skills: Q/E/R/F  Belt: ' + player.belt.map((_, i) => i + 1).join('/'), Math.round(12 * s), y + this.hudHeight - Math.round(10 * s));
     }
   }
 }

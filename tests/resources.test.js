@@ -68,7 +68,7 @@ describe('rollMaterialDrop', () => {
   });
 
   it('returns a material drop when roll is under drop chance', () => {
-    const result = rollMaterialDrop('wilds', 1, { forceRoll: 0.1, forceQtyRoll: 0.5 });
+    const result = rollMaterialDrop('wilds', 1, { forceRoll: 0.1, forceQtyRoll: 0.5, forceSecondaryRoll: 0.99 });
     expect(result).not.toBeNull();
     expect(result.type).toBe('timber');
     expect(result.quantity).toBeGreaterThanOrEqual(1);
@@ -81,7 +81,7 @@ describe('rollMaterialDrop', () => {
     expect(result.quantity).toBeGreaterThanOrEqual(2);
   });
 
-  it('can return secondary material at rank 3+', () => {
+  it('can return secondary material at higher rank', () => {
     // Force secondary roll to hit (under 0.15)
     const result = rollMaterialDrop('wilds', 3, {
       forceRoll: 0.1,

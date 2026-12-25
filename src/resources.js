@@ -55,7 +55,7 @@ export function rollMaterialDrop(biome, rank = 1, opts = {}) {
       type = biomeMats.tertiary;
     }
   }
-  if (rank >= 3 && type === biomeMats.primary) {
+  if (rank >= 1 && type === biomeMats.primary) {
     const secondaryRoll = opts.forceSecondaryRoll ?? Math.random();
     if (secondaryRoll < SECONDARY_CHANCE) {
       type = biomeMats.secondary;

@@ -6,14 +6,18 @@ import { Renderer } from './renderer.js';
 import { MessageLog } from './message-log.js';
 import { createPlayer } from './player.js';
 import { computeFOV } from './fov.js';
-import { FOV_RADIUS, SKILL_SLOT_COUNT } from './constants.js';
+import { SKILL_SLOT_COUNT, BIOME_THEMES, getBiome } from './constants.js';
 import { updateActiveSkills } from './skills.js';
 import { addToInventory, autoEquipIfSlotEmpty, assignToBelt } from './inventory.js';
-import { createStarterWeapon } from './items.js';
+import { createStarterWeapon, createRecallDraught, generateItem, CONSUMABLE_TYPES } from './items.js';
 import { persistSaveData } from './progression.js';
 import { createEmptyMaterials, scaleMaterials } from './resources.js';
-import { resolvePassiveEffects, createTreeActiveSkills } from './skill-tree.js';
-import { cloneItem, clearCombatVfx, persistLastClassSelection, syncMilestoneAchievements, recalcPlayerMaxHp } from './game-utils.js';
+import { createTreeActiveSkills } from './skill-tree.js';
+import { BREW_DEFS } from './town-data.js';
+import { getTown, getUnlockedWaypoints } from './town-state.js';
+import { computeTownRunEffects, settleReturn } from './town-services.js';
+import { closePortal, secureFollowers, loseFollowers, setFollowers } from './echoes.js';
+import { cloneItem, clearCombatVfx, persistLastClassSelection, syncMilestoneAchievements, recalcPlayerMaxHp, refreshPassiveEffects, getFovRadius, getEntityStatsWithEquipment, createRunTallies, onBeltSlot } from './game-utils.js';
 
 function serializeItemSkill(skill) {
   if (!skill) return null;
@@ -114,7 +118,28 @@ export function deserializeEntity(data) {
   return entity;
 }
 
-export function saveRunState(game) {
+export function readRunSnapshot() {
+  const raw = localStorage.getItem('diegeist.run.v1');
+  if (!raw) return null;
+  // a damaged snapshot is treated as no snapshot
+  try {
+    const snapshot = JSON.parse(raw);
+    const whole = snapshot?.player?.position && snapshot.map?.tiles && Array.isArray(snapshot.map.entities);
+    return whole ? snapshot : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export function writeRunSnapshot(snapshot) {
+  localStorage.setItem('diegeist.run.v1', JSON.stringify(snapshot));
+}
+
+export function removeRunSnapshot() {
+  localStorage.removeItem('diegeist.run.v1');
+}
+
+export function saveRunState(game, { portal = false } = {}) {
   const snapshot = {
     version: 1,
     player: serializeEntity(game.player),
@@ -126,7 +151,14 @@ export function saveRunState(game) {
       rooms: game.map.rooms,
       entities: game.map.entities.filter(e => e.type !== 'player' && e.isAlive()).map(e => serializeEntity(e)),
       items: game.map.items.map(i => ({ ...i })),
+      echoes: game.map.echoes || [],
     },
+    portal,
+    runEffects: game.runEffects || {},
+    runTallies: game.runTallies || createRunTallies(),
+    followers: game.followers || [],
+    echoDrought: game.echoDrought || 0,
+    secondWindUsed: game.secondWindUsed || false,
     floorNumber: game.floorNumber,
     turnCount: game.turnCount,
     regenCounter: game.regenCounter,
@@ -138,20 +170,13 @@ export function saveRunState(game) {
     selectedClass: game.selectedClass,
     messageLog: game.messageLog.messages.slice(),
   };
-  localStorage.setItem('diegeist.run.v1', JSON.stringify(snapshot));
+  writeRunSnapshot(snapshot);
 }
 
 export function loadRunState(game) {
-  const raw = localStorage.getItem('diegeist.run.v1');
-  if (!raw) return false;
-  localStorage.removeItem('diegeist.run.v1');
-
-  let snapshot;
-  try {
-    snapshot = JSON.parse(raw);
-  } catch (_e) {
-    return false;
-  }
+  const snapshot = readRunSnapshot();
+  removeRunSnapshot();
+  if (!snapshot) return false;
 
   // Rebuild map
   game.map = new GameMap(snapshot.map.width, snapshot.map.height);
@@ -159,6 +184,7 @@ export function loadRunState(game) {
   game.map.explored = snapshot.map.explored;
   game.map.rooms = snapshot.map.rooms || [];
   game.map.items = snapshot.map.items || [];
+  game.map.echoes = Array.isArray(snapshot.map.echoes) ? snapshot.map.echoes.filter(Boolean) : [];
 
   // Rebuild player
   game.player = deserializeEntity(snapshot.player);
@@ -189,7 +215,13 @@ export function loadRunState(game) {
   game.currentRank = snapshot.currentRank || 1;
   game.treeRegenCounter = 0;
   const investments = game.saveData?.skillInvestments?.[game.player.playerClass] || {};
-  game.treePassiveEffects = resolvePassiveEffects(game.player.playerClass, investments);
+  const tallies = createRunTallies();
+  game.runEffects = snapshot.runEffects || {};
+  game.runTallies = { ...tallies, ...snapshot.runTallies, byBiome: { ...tallies.byBiome, ...snapshot.runTallies?.byBiome } };
+  setFollowers(game, Array.isArray(snapshot.followers) ? snapshot.followers : []);
+  game.echoDrought = snapshot.echoDrought || 0;
+  game.secondWindUsed = snapshot.secondWindUsed || false;
+  refreshPassiveEffects(game);
   game.player.treeActiveSkills = createTreeActiveSkills(game.player.playerClass, investments, game.player.savedTreeCooldowns || {});
   updateActiveSkills(game.player);
   game.deathSaveUsedThisFloor = snapshot.deathSaveUsedThisFloor || false;
@@ -207,7 +239,16 @@ export function loadRunState(game) {
   // Rebuild visuals
   game.camera = new Camera(game.canvas.width, game.canvas.height - game.hud.hudHeight, game.getCameraZoom());
   game.renderer = new Renderer(game.canvas, game.sprites, game.camera);
-  computeFOV(game.map, game.player.position.x, game.player.position.y, FOV_RADIUS);
+  computeFOV(game.map, game.player.position.x, game.player.position.y, getFovRadius(game));
+  game.sprites?.setBiome?.(BIOME_THEMES[getBiome(game.floorNumber)].palette);
+  game.audio?.startAmbient?.(game.floorNumber);
+  game._currentAmbientBiome = getBiome(game.floorNumber);
+  game.travel = null;
+  // the way back is used up once the run is live again
+  if (game.saveData && getTown(game.saveData).portal) {
+    getTown(game.saveData).portal = false;
+    persistSaveData(game.saveData);
+  }
   game.state = 'playing';
   game.resizeCanvas();
   return true;
@@ -218,6 +259,10 @@ export function hasSavedRun() {
 }
 
 export function startNewRun(game) {
+  // an open portal holds the old run: settle it before anything else
+  closePortal(game);
+  const town = game.saveData ? getTown(game.saveData) : null;
+  const startAt = town && getUnlockedWaypoints(game.saveData).includes(town.startFloor) ? town.startFloor : 1;
   persistLastClassSelection(game);
   game.messageLog = new MessageLog();
   game.turnSystem = new TurnSystem();
@@ -225,7 +270,7 @@ export function startNewRun(game) {
   game.player = null;
   game.map = null;
   game.turnCount = 0;
-  game.floorNumber = 1;
+  game.floorNumber = startAt;
   game.regenCounter = 0;
   game.runFinalized = false;
   game.inventoryOpen = false;
@@ -240,13 +285,19 @@ export function startNewRun(game) {
   game.hubStashedFromRunCount = 0;
   game.runSummary = {
     classKey: game.selectedClass,
-    floorsReached: 1,
+    floorsReached: startAt,
     enemiesKilled: 0,
     currencyEarned: 0,
     causeOfDeath: null,
   };
   game.runMaterials = createEmptyMaterials();
-  game.currentRank = 1;
+  game.currentRank = town?.rank.selected || 1;
+  game.runEffects = computeTownRunEffects(game.saveData);
+  game.runTallies = createRunTallies();
+  game.followers = [];
+  game.echoDrought = 0;
+  game.secondWindUsed = false;
+  game.townCarried = [];
   game.treePassiveEffects = null;
   game.treeRegenCounter = 0;
   game.startFloor();
@@ -260,6 +311,9 @@ export function finalizeRun(game, causeOfDeath) {
   game.runSummary.causeOfDeath = causeOfDeath;
   game.runSummary.floorsReached = Math.max(game.runSummary.floorsReached, game.floorNumber);
   syncMilestoneAchievements(game);
+  // rescues land before settling so the homecoming can greet them
+  if (causeOfDeath === 'Victory') secureFollowers(game);
+  else loseFollowers(game);
   game.saveData.addCurrency(game.runSummary.currencyEarned);
   // Commit run materials: 100% on victory, 50% on death
   if (game.runMaterials) {
@@ -273,10 +327,11 @@ export function finalizeRun(game, causeOfDeath) {
     classKey: game.runSummary.classKey,
     floorsReached: game.runSummary.floorsReached,
     enemiesKilled: game.runSummary.enemiesKilled,
-    currencyEarned: game.runSummary.currencyEarned,
+    currencyEarned: game.runSummary.currencyEarned + (game.runSummary.essenceBanked || 0),
     causeOfDeath: game.runSummary.causeOfDeath,
     materialsGained: game.runMaterials ? { ...game.runMaterials } : null,
   });
+  settleReturn(game.saveData, game.runSummary, game.runTallies);
   persistSaveData(game.saveData);
 }
 
@@ -328,11 +383,80 @@ export function applyPendingHubLoadout(game) {
         if (!addToInventory(game.player, potion)) break;
         granted++;
         const freeBeltSlot = game.player.belt.findIndex(s => s === null);
-        if (freeBeltSlot !== -1) assignToBelt(game.player, potion.id, freeBeltSlot);
+        if (freeBeltSlot !== -1) onBeltSlot(game.player, freeBeltSlot, s => assignToBelt(game.player, potion.id, s));
       }
       if (granted > 0) game.messageLog.add(`Shop bonus applied: ${granted}x Minor Health Potion.`, game.turnCount);
     }
   }
+  persistSaveData(game.saveData);
+}
+
+// a brewed item, built from the dungeon table so both behave the same
+export function makeBrewItem(key) {
+  if (key === 'recall') return createRecallDraught();
+  const template = CONSUMABLE_TYPES.find(c => c.name === BREW_DEFS[key]?.name);
+  if (!template) return null;
+  return {
+    id: `brew_item_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
+    name: template.name,
+    type: 'consumable',
+    rarity: template.rarity,
+    slot: null,
+    statBonuses: {},
+    skill: null,
+    effect: template.effect,
+    magnitude: template.magnitudeBase,
+    floorLevel: 1,
+    description: `${template.name}.`,
+    sprite: 'consumable',
+    stackable: true,
+  };
+}
+
+function packConsumable(game, item) {
+  if (!addToInventory(game.player, item)) return false;
+  const free = game.player.belt.findIndex(s => s === null);
+  if (free !== -1 && game.player.inventory.includes(item)) {
+    onBeltSlot(game.player, free, s => assignToBelt(game.player, item.id, s));
+  }
+  return true;
+}
+
+// what the town sends along: deep-start gear, potions, brews and the first draught
+export function applyTownPrep(game) {
+  if (!game.player || !game.saveData) return;
+
+  const skipped = game.floorNumber >= 7 ? 2 : game.floorNumber >= 4 ? 1 : 0;
+  for (let biome = 1; biome <= skipped; biome++) {
+    for (let n = 0; n < 2; n++) {
+      const item = generateItem({
+        floorLevel: biome * 3 + (game.treePassiveEffects?.gear_level_bonus || 0),
+        luck: getEntityStatsWithEquipment(game.player).LCK,
+        context: 'drop',
+      });
+      if (addToInventory(game.player, item) && autoEquipIfSlotEmpty(game.player, item.id)) updateActiveSkills(game.player);
+    }
+  }
+
+  for (let i = 0; i < (game.treePassiveEffects?.starting_potions || 0); i++) {
+    packConsumable(game, makeBrewItem('minor_heal'));
+  }
+
+  const prep = getTown(game.saveData).prep;
+  const left = {};
+  for (const [key, count] of Object.entries(prep.brews || {})) {
+    const def = BREW_DEFS[key];
+    if (!def) continue;
+    const wanted = Math.min(Math.floor(count) || 0, def.maxPerRun || 12);
+    for (let i = 0; i < wanted; i++) {
+      // whatever does not fit waits in the prep
+      if (!packConsumable(game, makeBrewItem(key))) left[key] = (left[key] || 0) + 1;
+    }
+  }
+  prep.brews = left;
+
+  const hasDraught = [...game.player.belt, ...game.player.inventory].some(i => i?.effect === 'recall');
+  if (game.saveData.runHistory.length === 0 && !hasDraught) packConsumable(game, createRecallDraught());
   persistSaveData(game.saveData);
 }
 

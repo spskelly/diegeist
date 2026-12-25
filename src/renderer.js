@@ -67,6 +67,40 @@ export class Renderer {
     }
   }
 
+  drawEchoes(map) {
+    const ts = this.camera.tileSize;
+    const px = f => Math.floor(ts * f);
+    for (const echo of map.echoes || []) {
+      if (echo.opened || !this.camera.isInView(echo.x, echo.y)) continue;
+      // the watchtower marks echoes through the dark
+      if (!map.isVisible(echo.x, echo.y) && !(echo.marked && map.isExplored(echo.x, echo.y))) continue;
+      const { sx, sy } = this.camera.tileToScreen(echo.x, echo.y);
+      this.ctx.fillStyle = 'rgba(120, 220, 255, 0.25)';
+      this.ctx.fillRect(sx + px(0.15), sy + px(0.15), px(0.7), px(0.7));
+      this.ctx.fillStyle = '#bdf2ff';
+      this.ctx.fillRect(sx + px(0.42), sy + px(0.2), px(0.16), px(0.6));
+      this.ctx.fillRect(sx + px(0.2), sy + px(0.42), px(0.6), px(0.16));
+    }
+  }
+
+  // rescued villagers trail behind; they take no tile and no turns
+  drawFollowers(map, player) {
+    const ts = this.camera.tileSize;
+    const trail = map.followerTrail || [];
+    (map.followers || []).forEach((id, i) => {
+      const spot = trail[i] || player.position;
+      const { sx, sy } = this.camera.tileToScreen(spot.x, spot.y);
+      const shift = trail[i] ? 0 : Math.floor(ts * 0.3) * (i + 1);
+      const sprite = this.sprites.get(`villager_${id}_0`);
+      if (sprite) {
+        this.ctx.drawImage(sprite, sx - shift, sy, ts, ts);
+        return;
+      }
+      this.ctx.fillStyle = '#e8c48a';
+      this.ctx.fillRect(sx - shift + Math.floor(ts * 0.3), sy + Math.floor(ts * 0.15), Math.floor(ts * 0.4), Math.floor(ts * 0.7));
+    });
+  }
+
   render(gameState) {
     this.clear();
     this.drawMap(gameState.map);
@@ -79,12 +113,14 @@ export class Renderer {
         this.ctx.fillRect(sx + markerOffset, sy + markerOffset, markerSize, markerSize);
       }
     }
+    this.drawEchoes(gameState.map);
     for (const entity of gameState.map.entities) {
       if (entity.type === 'enemy' && entity.isAlive()) {
         this.drawEntity(entity, gameState.map);
       }
     }
     if (gameState.player) {
+      this.drawFollowers(gameState.map, gameState.player);
       this.drawPlayer(gameState.player);
     }
   }

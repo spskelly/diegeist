@@ -1,4 +1,4 @@
-import { TILE, getBiome, BIOME_THEMES, FOV_RADIUS } from './constants.js';
+import { TILE, getBiome, BIOME_THEMES } from './constants.js';
 import { Entity } from './entity.js';
 import { createPlayer } from './player.js';
 import { TurnSystem } from './turn-system.js';
@@ -8,7 +8,7 @@ import { updateActiveSkills } from './skills.js';
 import { computeFOV } from './fov.js';
 import { Camera } from './camera.js';
 import { Renderer } from './renderer.js';
-import { resolvePassiveEffects, createTreeActiveSkills } from './skill-tree.js';
+import { createTreeActiveSkills } from './skill-tree.js';
 import { persistSaveData } from './progression.js';
 import { getFloorClearMaterials, getBossKillMaterials, MATERIAL_COLORS } from './resources.js';
 import {
@@ -18,8 +18,14 @@ import {
   getEnemyXP,
   clearCombatVfx,
   recalcPlayerMaxHp,
+  refreshPassiveEffects,
+  getFovRadius,
+  getEnemyHpMult,
+  addRunEssence,
+  applyMaterialBonus,
 } from './game-utils.js';
-import { applyStarterLoadout, applyPendingHubLoadout } from './game-save.js';
+import { placeEchoes, secureFollowers } from './echoes.js';
+import { applyStarterLoadout, applyPendingHubLoadout, applyTownPrep } from './game-save.js';
 
 export function getEnemyBaseTemplatesForFloor(floorNumber) {
   const biome = getBiome(floorNumber);
@@ -89,7 +95,7 @@ export function chooseWeightedEnemyTemplate(templates) {
   return templates[templates.length - 1];
 }
 
-export function scaleEnemyTemplate(template, floorNumber) {
+export function scaleEnemyTemplate(template, floorNumber, eliteMult = 1) {
   const statScale = 1 + Math.max(0, floorNumber - 1) * 0.06;
   const hpScale = 1 + Math.max(0, floorNumber - 1) * 0.11;
   const speedScale = 1 + Math.max(0, floorNumber - 1) * 0.01;
@@ -106,7 +112,7 @@ export function scaleEnemyTemplate(template, floorNumber) {
     isElite: false,
   };
 
-  const eliteChance = Math.min(0.32, 0.03 + floorNumber * 0.014);
+  const eliteChance = Math.min(0.32, 0.03 + floorNumber * 0.014) * eliteMult;
   if (Math.random() < eliteChance) {
     enemy.isElite = true;
     enemy.name = `Elite ${enemy.name}`;
@@ -184,6 +190,8 @@ export function spawnFloorBoss(game) {
     behavior: template.behavior,
     name: template.name,
   });
+  boss.maxHp = Math.round(boss.maxHp * getEnemyHpMult(game));
+  boss.hp = boss.maxHp;
   boss.spriteKey = template.spriteKey;
   boss.isFloorBoss = true;
   boss.bossKey = template.bossKey || null;
@@ -232,6 +240,32 @@ export function spawnFloorItems(game, rooms) {
   }
 }
 
+// watchtower: show part of the floor, and the traps, before the first step
+export function applyFloorReveal(game) {
+  const map = game.map;
+  const fraction = game.treePassiveEffects?.map_reveal || 0;
+  const walkable = [];
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      if (game.treePassiveEffects?.reveal_traps && map.getTile(x, y) === TILE.TRAP) map.setExplored(x, y, true);
+      if (map.isWalkable(x, y)) walkable.push({ x, y });
+    }
+  }
+  if (fraction <= 0) return;
+
+  // whole rooms read better than scattered tiles, so they go first
+  const roomTiles = map.rooms.slice().sort(() => Math.random() - 0.5)
+    .flatMap(r => walkable.filter(t => t.x >= r.x && t.x < r.x + r.width && t.y >= r.y && t.y < r.y + r.height));
+  const order = new Set([...roomTiles, ...walkable]);
+  let remaining = Math.ceil(walkable.length * Math.min(1, fraction));
+  for (const tile of order) {
+    if (remaining-- <= 0) break;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) map.setExplored(tile.x + dx, tile.y + dy, true);
+    }
+  }
+}
+
 export function startFloor(game) {
   // Determine biome and pick archetype from biome weights
   const biome = getBiome(game.floorNumber);
@@ -268,13 +302,16 @@ export function startFloor(game) {
     game.player.floorNumber = game.floorNumber;
     game.runSummary.classKey = game.player.playerClass;
 
-    // Resolve skill tree passive effects before gear so max hp accounts for both
+    // resolve passive effects before gear so max hp accounts for both
     const investments = game.saveData?.skillInvestments?.[classKey] || {};
-    game.treePassiveEffects = resolvePassiveEffects(classKey, investments);
+    refreshPassiveEffects(game);
     game.player.treeActiveSkills = createTreeActiveSkills(classKey, investments);
+
+    if (game.treePassiveEffects.extra_belt) game.player.belt.push(null);
 
     applyStarterLoadout(game);
     applyPendingHubLoadout(game);
+    applyTownPrep(game);
     recalcPlayerMaxHp(game);
     game.player.hp = game.player.maxHp;
   } else {
@@ -296,7 +333,7 @@ export function startFloor(game) {
   // Spawn enemy groups
   const standardRooms = game.map.rooms.filter(r => r.type === 'standard');
   const floorPressure = Math.floor((game.floorNumber - 1) / 2);
-  const numEnemyGroups = Math.min(12, 3 + floorPressure + Math.floor(Math.random() * 3));
+  const numEnemyGroups = Math.min(12, 3 + floorPressure + Math.floor(Math.random() * 3)) + (game.treePassiveEffects?.extra_enemy_groups || 0);
   const rooms = standardRooms.slice().sort(() => Math.random() - 0.5);
   const baseEnemyTemplates = getEnemyBaseTemplatesForFloor(game.floorNumber);
   let enemySerial = 0;
@@ -322,14 +359,14 @@ export function startFloor(game) {
 
   const spawnEnemyAt = (enemyType, x, y) => {
     if (!isSpawnOpen(x, y)) return null;
-    const scaled = scaleEnemyTemplate(enemyType, game.floorNumber);
+    const scaled = scaleEnemyTemplate(enemyType, game.floorNumber, game.treePassiveEffects?.elite_chance_mult || 1);
     const enemy = new Entity({
       id: `enemy_${enemySerial++}`,
       type: 'enemy',
       x,
       y,
       stats: scaled.stats,
-      maxHp: scaled.maxHp,
+      maxHp: Math.round(scaled.maxHp * getEnemyHpMult(game)),
       speed: scaled.speed,
       behavior: scaled.behavior,
       name: scaled.name,
@@ -395,6 +432,8 @@ export function startFloor(game) {
     game.messageLog.add('Final floor. Defeat the Void Tyrant to win.', game.turnCount);
   }
   spawnFloorItems(game, standardRooms);
+  placeEchoes(game);
+  applyFloorReveal(game);
 
   if (game.floorNumber === 1 && game.turnCount === 0) {
     game.messageLog.add('Welcome to Diegeist. Move with arrows. Attack with WASD.', game.turnCount);
@@ -410,7 +449,7 @@ export function startFloor(game) {
   if (game.audio) game.audio.startAmbient(game.floorNumber);
   game._currentAmbientBiome = getBiome(game.floorNumber);
 
-  computeFOV(game.map, game.player.position.x, game.player.position.y, FOV_RADIUS);
+  computeFOV(game.map, game.player.position.x, game.player.position.y, getFovRadius(game));
   // the camera viewport differs between town and dungeon; make sure it is dungeon-sized now
   if (game.syncCameraViewport) game.syncCameraViewport();
   else game.camera.centerOn(game.player.position.x, game.player.position.y, game.map.width, game.map.height);
@@ -440,11 +479,11 @@ export function handleFloorTransition(game) {
   // Floor 10: descending after the final boss triggers victory
   if (game.floorNumber >= 10) {
     const floorReward = 10 + game.floorNumber * 2;
-    game.player.gold += floorReward;
-    game.runSummary.currencyEarned += floorReward;
+    addRunEssence(game, floorReward);
+    if (game.runTallies) game.runTallies.floors++;
     const victoryBiome = getBiome(game.floorNumber);
     const victoryFloorMats = getFloorClearMaterials(victoryBiome, game.currentRank || 1);
-    game.runMaterials[victoryFloorMats.type] += victoryFloorMats.quantity;
+    game.runMaterials[victoryFloorMats.type] += applyMaterialBonus(game, victoryFloorMats.quantity);
     game.messageLog.add('You ascend from the depths, victorious.', game.turnCount);
     game.finalizeRun('Victory');
     game.captureRunItemsForHub(true);
@@ -456,10 +495,12 @@ export function handleFloorTransition(game) {
 
   // Descend to next floor
   const floorReward = 10 + game.floorNumber * 2;
-  game.player.gold += floorReward;
-  game.runSummary.currencyEarned += floorReward;
+  addRunEssence(game, floorReward);
+  if (game.runTallies) game.runTallies.floors++;
+  secureFollowers(game);
   const floorBiome = getBiome(game.floorNumber);
   const floorMats = getFloorClearMaterials(floorBiome, game.currentRank || 1);
+  floorMats.quantity = applyMaterialBonus(game, floorMats.quantity);
   game.runMaterials[floorMats.type] += floorMats.quantity;
   game.messageLog.add(`Floor clear: +${floorMats.quantity} ${floorMats.type}`, game.turnCount, MATERIAL_COLORS[floorMats.type]);
 

@@ -34,7 +34,14 @@ import {
   awardXP,
   getEnemyXP,
   recalcPlayerMaxHp,
+  addRunEssence,
+  applyMaterialBonus,
+  getEnemyHpMult,
+  getEnemyDamageMult,
+  tallyKill,
+  onBeltSlot,
 } from './game-utils.js';
+import { onPlayerMoved, useRecall } from './echoes.js';
 import { finalizeRun } from './game-save.js';
 
 export function resolveCombat(game, attacker, defender, options) {
@@ -50,6 +57,9 @@ export function resolveCombat(game, attacker, defender, options) {
   }
   if (defender.type === 'player' && game.treePassiveEffects) {
     options.defenderTreeEffects = game.treePassiveEffects;
+  }
+  if (attacker.type === 'enemy') {
+    options.damageMultiplier = (options.damageMultiplier || 1) * getEnemyDamageMult(game);
   }
 
   if (attacker.type === 'player') {
@@ -236,7 +246,7 @@ export function tryAssignSelectedInventoryItemToBelt(game, slot = null) {
 
   let beltSlot = Number.isInteger(slot) ? slot : game.player.belt.findIndex(s => s === null);
   if (beltSlot === -1) beltSlot = 0;
-  if (!assignToBelt(game.player, item.id, beltSlot)) return false;
+  if (!onBeltSlot(game.player, beltSlot, s => assignToBelt(game.player, item.id, s))) return false;
 
   game.messageLog.add(`${item.name} assigned to belt slot ${beltSlot + 1}.`, game.turnCount);
   clampInventoryCursor(game);
@@ -293,6 +303,10 @@ export function handleInventoryOverlayAction(game, action) {
     if (!item) return;
 
     if (action.type === 'inventoryConfirm') {
+      if (item.effect === 'recall') {
+        useRecall(game, item);
+        return;
+      }
       if (!item.slot) {
         game.messageLog.add(`${item.name} cannot be equipped.`, game.turnCount);
         return;
@@ -418,7 +432,9 @@ export function applyConsumable(game, item) {
       }
       if (candidates.length === 0) return `${item.name} fizzles.`;
       const target = candidates[Math.floor(Math.random() * candidates.length)];
+      const from = { ...game.player.position };
       game.player.moveTo(target.x, target.y);
+      onPlayerMoved(game, from);
       return `${item.name} teleports you through the dungeon.`;
     }
     case 'speed_boost': {
@@ -434,7 +450,13 @@ export function applyConsumable(game, item) {
 }
 
 export function handleBeltAction(game, slot) {
-  const item = useBeltSlot(game.player, slot);
+  // recall leaves the dungeon, so it spends no turn and never refills
+  const held = game.player.belt[slot];
+  if (held?.effect === 'recall') {
+    useRecall(game, held);
+    return false;
+  }
+  const item = onBeltSlot(game.player, slot, s => useBeltSlot(game.player, s));
   if (!item) {
     game.messageLog.add('That belt slot is empty.', game.turnCount);
     return false;
@@ -442,7 +464,7 @@ export function handleBeltAction(game, slot) {
 
   const message = applyConsumable(game, item);
   game.messageLog.add(message, game.turnCount);
-  const replacement = refillBeltSlotWithMatchingConsumable(game.player, slot, item);
+  const replacement = onBeltSlot(game.player, slot, s => refillBeltSlotWithMatchingConsumable(game.player, s, item));
   if (replacement) {
     game.messageLog.add(`Belt slot ${slot + 1} refilled with ${replacement.name}.`, game.turnCount);
   }
@@ -660,7 +682,10 @@ export function useTreeSkill(game, skill, cooldownReduction = 0) {
         game.messageLog.add(`${skill.name}: no enemy within ${eff.distance} tiles in a straight line.`, game.turnCount);
         return false;
       }
-      if (target.stopX !== px || target.stopY !== py) player.moveTo(target.stopX, target.stopY);
+      if (target.stopX !== px || target.stopY !== py) {
+        player.moveTo(target.stopX, target.stopY);
+        onPlayerMoved(game, { x: px, y: py });
+      }
       game.messageLog.add(`You rush the ${target.enemy.name}!`, game.turnCount, '#ff9f43');
       const result = hitEnemy(target.enemy, PLAYER_BASE_ATTACK, 'melee', 1.5);
       if (result.hit) game.messageLog.add(`Rush hits the ${target.enemy.name} for ${result.damage}.`, game.turnCount);
@@ -702,7 +727,9 @@ export function useTreeSkill(game, skill, cooldownReduction = 0) {
         frontier = next;
       }
       if (best.x === px && best.y === py) { game.messageLog.add(`${skill.name}: no room to leap.`, game.turnCount); return false; }
+      const from = { ...player.position };
       player.moveTo(best.x, best.y);
+      onPlayerMoved(game, from);
       game.messageLog.add('You leap clear of the fight.', game.turnCount, '#ff9f43');
       if (game.audio) game.audio.footstep();
       return commit();
@@ -770,6 +797,12 @@ export function handlePlayerDeath(game, cause) {
     addFloatingText(game, game.player.position.x, game.player.position.y, 'UNBREAKABLE', '#ffd700', 1200);
     return false;
   }
+  if (game.treePassiveEffects?.second_wind && !game.secondWindUsed) {
+    game.secondWindUsed = true;
+    game.player.hp = Math.max(1, Math.floor(game.player.maxHp * 0.3));
+    game.messageLog.add('Second wind! You will not fall yet.', game.turnCount, '#ffd700');
+    return false;
+  }
   finalizeRun(game, cause);
   game.captureRunItemsForHub(false);
   game.deathSplashFrames = 0;
@@ -781,6 +814,7 @@ export function handlePlayerDeath(game, cause) {
 export function handleEnemyDeath(game, enemy) {
   game.turnSystem.removeEntity(enemy.id);
   game.runSummary.enemiesKilled++;
+  tallyKill(game, enemy);
   // the bone lord can raise anything that dies on his floor, except things he already raised
   if (!enemy.isFloorBoss && !enemy.isSummonedMinion) {
     game.corpses = game.corpses || [];
@@ -791,12 +825,11 @@ export function handleEnemyDeath(game, enemy) {
   }
 
   const killCurrency = (enemy.isElite ? 6 : 3) + Math.floor(Math.random() * (enemy.isElite ? 6 : 3));
-  game.player.gold += killCurrency;
-  game.runSummary.currencyEarned += killCurrency;
+  addRunEssence(game, killCurrency);
 
   if (enemy.isFloorBoss) {
     const luck = getEntityStatsWithEquipment(game.player).LCK;
-    const bossDrop = generateItem({ floorLevel: game.floorNumber, luck, context: 'boss' });
+    const bossDrop = generateItem({ floorLevel: game.floorNumber + (game.treePassiveEffects?.gear_level_bonus || 0), luck, context: 'boss' });
     game.map.items.push({
       ...bossDrop,
       position: { x: enemy.position.x, y: enemy.position.y },
@@ -805,8 +838,7 @@ export function handleEnemyDeath(game, enemy) {
 
     if (game.floorNumber >= 10) {
       const victoryBonus = 120;
-      game.player.gold += victoryBonus;
-      game.runSummary.currencyEarned += victoryBonus;
+      addRunEssence(game, victoryBonus);
       addAchievementProgress(game, 'vanquisher', 1);
       game.messageLog.add('The Void Tyrant falls. Descend the stairs to claim victory.', game.turnCount);
     }
@@ -827,6 +859,7 @@ export function handleEnemyDeath(game, enemy) {
   if (enemy.isFloorBoss) {
     const bossMats = getBossKillMaterials(biome, game.currentRank || 1);
     for (const drop of bossMats) {
+      drop.quantity = applyMaterialBonus(game, drop.quantity);
       game.runMaterials[drop.type] += drop.quantity;
       game.messageLog.add(`+${drop.quantity} ${drop.type}`, game.turnCount, MATERIAL_COLORS[drop.type]);
       addFloatingText(game, enemy.position.x, enemy.position.y, `+${drop.quantity} ${drop.type}`, MATERIAL_COLORS[drop.type], 900);
@@ -834,7 +867,7 @@ export function handleEnemyDeath(game, enemy) {
   } else {
     const matDrop = rollMaterialDrop(biome, game.currentRank || 1);
     if (matDrop) {
-      matDrop.quantity = Math.ceil(matDrop.quantity * (1 + (game.treePassiveEffects?.material_bonus || 0)));
+      matDrop.quantity = applyMaterialBonus(game, matDrop.quantity);
       game.runMaterials[matDrop.type] += matDrop.quantity;
       game.messageLog.add(`+${matDrop.quantity} ${matDrop.type}`, game.turnCount, MATERIAL_COLORS[matDrop.type]);
       addFloatingText(game, enemy.position.x, enemy.position.y, `+${matDrop.quantity} ${matDrop.type}`, MATERIAL_COLORS[matDrop.type], 900);
@@ -888,7 +921,9 @@ export function processPlayerAction(game, action) {
 
     if (game.map.getTile(nx, ny) === TILE.DOOR) {
       game.map.setTile(nx, ny, TILE.DOOR_OPEN);
+      const from = { ...game.player.position };
       game.player.moveTo(nx, ny);
+      onPlayerMoved(game, from);
       game.messageLog.add('You open the door.', game.turnCount);
       if (game.audio) game.audio.doorOpen();
       return true;
@@ -903,6 +938,7 @@ export function processPlayerAction(game, action) {
     }
 
     if (game.map.isWalkable(nx, ny)) {
+      const from = { ...game.player.position };
       game.player.moveTo(nx, ny);
       const dirs = { '0,-1': 'north', '0,1': 'south', '-1,0': 'west', '1,0': 'east' };
       game.messageLog.add(`You move ${dirs[`${action.dx},${action.dy}`]}.`, game.turnCount);
@@ -913,6 +949,7 @@ export function processPlayerAction(game, action) {
         game.player.addStatusEffect({ type: 'tactical', duration: 2, value: ta });
       }
       checkTrapTile(game, nx, ny);
+      if (game.player?.isAlive()) onPlayerMoved(game, from);
       return true;
     } else {
       game.messageLog.add('You bump into a wall.', game.turnCount);
@@ -1138,7 +1175,7 @@ export function runBossMechanic(game, boss) {
         const st = boss.summonTemplate || { name: 'Skeleton', spriteKey: 'skeleton', stats: { STR: 5, DEX: 4, CON: 4, INT: 2, WIS: 2, LCK: 2 }, maxHp: 28 };
         const risen = new Entity({
           id: `risen_${Date.now()}_${Math.random()}`, type: 'enemy', x: corpse.x, y: corpse.y,
-          stats: { ...st.stats }, maxHp: st.maxHp, speed: 100, behavior: 'rushdown', name: 'Bone Minion',
+          stats: { ...st.stats }, maxHp: Math.round(st.maxHp * getEnemyHpMult(game)), speed: 100, behavior: 'rushdown', name: 'Bone Minion',
         });
         risen.spriteKey = st.spriteKey;
         risen.isSummonedMinion = true;
@@ -1282,7 +1319,7 @@ export function processEnemyTurn(game, entity) {
       x: action.spawnX,
       y: action.spawnY,
       stats: { ...st.stats },
-      maxHp: st.maxHp,
+      maxHp: Math.round(st.maxHp * getEnemyHpMult(game)),
       speed: 100,
       behavior: 'rushdown',
       name: st.name,

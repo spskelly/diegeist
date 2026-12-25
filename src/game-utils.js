@@ -1,8 +1,9 @@
-import { PLAYER_CLASSES, REGEN_FRACTION } from './constants.js';
+import { PLAYER_CLASSES, REGEN_FRACTION, FOV_RADIUS, getBiome } from './constants.js';
 import { getEquippedStats } from './inventory.js';
 import { computePlayerMaxHp, getLevelStatBonuses } from './player.js';
 import { ACHIEVEMENTS, persistSaveData } from './progression.js';
-import { SKILL_TREES, getLevelForXP, getSkillPointsForLevel } from './skill-tree.js';
+import { SKILL_TREES, getLevelForXP, getSkillPointsForLevel, resolvePassiveEffects } from './skill-tree.js';
+import { mergeRunEffects } from './town-services.js';
 
 // Pure utility functions
 
@@ -432,4 +433,64 @@ export function getEnemyXP(game, enemy) {
   const rank = game.currentRank || 1;
   const baseXP = enemy.isFloorBoss ? 200 : (enemy.isElite ? 40 : 20);
   return Math.floor(baseXP * (1 + (rank - 1) * 0.20));
+}
+
+// tree passives plus whatever the town packed for this run
+export function refreshPassiveEffects(game) {
+  const cls = game.player?.playerClass || game.selectedClass;
+  const investments = game.saveData?.skillInvestments?.[cls] || {};
+  const tree = resolvePassiveEffects(cls, investments);
+  game.treePassiveEffects = mergeRunEffects(tree, game.runEffects);
+  // combat rolls dodge and crit in percent points (as the tree stores them), the town in fractions
+  for (const [key, cap] of [['dodge_bonus', 0.5], ['crit_bonus', 1]]) {
+    game.treePassiveEffects[key] = (tree[key] || 0) + Math.min(cap, game.runEffects?.[key] || 0) * 100;
+  }
+}
+
+export function getFovRadius(game) {
+  return Math.max(2, FOV_RADIUS + (game.treePassiveEffects?.fov_bonus || 0));
+}
+
+export function getEnemyHpMult(game) {
+  return (game.treePassiveEffects?.enemy_hp_mult || 1) * (1 + 0.25 * ((game.currentRank || 1) - 1));
+}
+
+export function getEnemyDamageMult(game) {
+  return (game.treePassiveEffects?.enemy_damage_mult || 1) * (1 + 0.12 * ((game.currentRank || 1) - 1));
+}
+
+export function addRunEssence(game, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const rankMult = 1 + 0.15 * ((game.currentRank || 1) - 1);
+  const total = Math.round(amount * rankMult * (1 + (game.treePassiveEffects?.essence_bonus || 0)));
+  game.player.gold += total;
+  game.runSummary.currencyEarned += total;
+  return total;
+}
+
+export function applyMaterialBonus(game, quantity) {
+  return Math.ceil(quantity * (1 + (game.treePassiveEffects?.material_bonus || 0)) - 1e-9);
+}
+
+export function createRunTallies() {
+  return { kills: 0, elites: 0, bosses: 0, floors: 0, echoes: 0, byBiome: { wilds: 0, cave: 0, dungeon: 0, eldritch: 0 } };
+}
+
+export function tallyKill(game, enemy) {
+  const tallies = game.runTallies;
+  if (!tallies) return;
+  tallies.kills++;
+  if (enemy.isElite) tallies.elites++;
+  if (enemy.isFloorBoss) tallies.bosses++;
+  tallies.byBiome[getBiome(game.floorNumber)]++;
+}
+
+// inventory.js only knows slots 0-2: swap a bonus slot into slot 0 for the call
+export function onBeltSlot(player, slot, fn) {
+  if (!(slot >= 3 && slot < player.belt.length)) return fn(slot);
+  const swap = () => { [player.belt[0], player.belt[slot]] = [player.belt[slot], player.belt[0]]; };
+  swap();
+  const result = fn(0);
+  swap();
+  return result;
 }
