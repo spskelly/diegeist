@@ -36,8 +36,8 @@ import { registerRegion, drawButton, rowSelectAction, rowConfirmAction, UI_THEME
 
 export const MAP_COLORS = {
   back: '#140f0a', floor: '#6e5c3f', floorDim: '#3d3324', corridor: '#5f5038', corridorDim: '#362d20',
-  wall: '#3a2c1e', wallDim: '#271d14', door: '#d08a34', doorDim: '#7c5524', water: '#3f7fae', waterDim: '#254761',
-  trap: '#c65a3c', trapDim: '#6c3324', stairs: '#f4ecd4', stairsDim: '#a89c7c', player: '#9cf06a', enemy: '#ff6a55', item: '#ffd040',
+  wall: '#3a2c1e', wallDim: '#271d14', door: '#d08a34', doorDim: '#7c5524', doorOpen: '#957447', doorOpenDim: '#574226', water: '#3f7fae', waterDim: '#254761',
+  trap: '#c65a3c', trapDim: '#6c3324', stairs: '#f4ecd4', stairsDim: '#a89c7c', player: '#9cf06a', enemy: '#ff6a55', boss: '#ff70d8', item: '#ffd040',
 };
 
 // one line that stops at the right limit instead of running off the screen
@@ -713,7 +713,7 @@ export function drawMapOverlay(game) {
       const visible = map.isVisible(tx, ty);
 
       const name = tile === TILE.WALL ? 'wall' : tile === TILE.CORRIDOR ? 'corridor'
-        : tile === TILE.DOOR ? 'door' : tile === TILE.WATER ? 'water' : tile === TILE.TRAP ? 'trap'
+        : tile === TILE.DOOR ? 'door' : tile === TILE.DOOR_OPEN ? 'doorOpen' : tile === TILE.WATER ? 'water' : tile === TILE.TRAP ? 'trap'
           : tile === TILE.STAIRS_DOWN ? 'stairs' : 'floor';
       ctx.fillStyle = MAP_COLORS[visible ? name : `${name}Dim`];
       ctx.fillRect(px, py, tilePixel, tilePixel);
@@ -740,7 +740,7 @@ export function drawMapOverlay(game) {
   }
   for (const entity of map.entities) {
     if (entity.type !== 'enemy' || !entity.isAlive()) continue;
-    if (map.isVisible(entity.position.x, entity.position.y)) mark(entity.position, MAP_COLORS.enemy);
+    if (map.isVisible(entity.position.x, entity.position.y)) mark(entity.position, entity.isBoss ? MAP_COLORS.boss : MAP_COLORS.enemy);
   }
   mark(game.player.position, MAP_COLORS.player);
 
@@ -785,7 +785,11 @@ export function drawStartMenu(game) {
   const hasSave = hasSavedRun();
   const baseY = y + Math.round(146 * uiScale);
   // cards shrink on short screens so they clear the essence line
-  const rowH = Math.round((panelH < 400 * uiScale ? 34 : 40) * uiScale);
+  const stacked = panelW < Math.round(560 * uiScale);
+  const rows = game.classOrder.length + (hasSave ? 1 : 0);
+  // when the stats sit under the cards, both have to fit above it
+  const spare = stacked ? (panelH - Math.round(370 * uiScale)) / rows : Infinity;
+  const rowH = Math.max(24, Math.floor(Math.min((panelH < 400 * uiScale ? 34 : 40) * uiScale, spare)));
   const cardX = x + Math.round(24 * uiScale);
   const cardW = Math.round(250 * uiScale);
   const top = baseY - Math.round(19 * uiScale);
@@ -818,7 +822,6 @@ export function drawStartMenu(game) {
       rowSelectAction('startMenuIndex', menuIdx, { type: 'inventoryConfirm' }, (g) => { g.selectedClass = key; }));
   }
 
-  const stacked = panelW < Math.round(560 * uiScale);
   const statX = stacked ? x + Math.round(26 * uiScale) : x + Math.round(320 * uiScale);
   const statY = stacked ? baseY + (game.classOrder.length + rowIndex) * rowH + Math.round(4 * uiScale) : y + Math.round(132 * uiScale);
   ctx.fillStyle = UI_THEME.amber;

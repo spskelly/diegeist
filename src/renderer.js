@@ -106,7 +106,7 @@ export class Renderer {
     const cam = this.camera;
     const unit = cam.zoom;
     for (const t of this.ground.torches) {
-      if (!map.isExplored(t.x, t.y) || !cam.isInView(t.x, t.y)) continue;
+      if (!map.isExplored(t.x, t.y) || !cam.isInView(t.x, t.y, 3)) continue;
       const { sx, sy } = cam.tileToScreen(t.x, t.y);
       const beat = this.still ? 0 : Math.floor(now / 110) + t.x * 7 + t.y * 3;
       const tall = 4 + (beat % 3 === 0 ? 1 : 0);
@@ -181,7 +181,7 @@ export class Renderer {
     const size = Math.round(cam.tileSize * 0.75);
     for (const item of map.items) {
       const { position } = item;
-      if (!map.isVisible(position.x, position.y) || !cam.isInView(position.x, position.y)) continue;
+      if (!map.isVisible(position.x, position.y) || !cam.isInView(position.x, position.y, 1)) continue;
       const { sx, sy } = cam.tileToScreen(position.x, position.y);
       const hover = this.still ? 0 : Math.round(Math.sin(now / 420 + position.x * 2 + position.y) * unit);
       const cx = sx + cam.tileSize / 2;
@@ -227,7 +227,7 @@ export class Renderer {
       ctx.fill();
     };
     for (const echo of map.echoes || []) {
-      if (echo.opened || !this.camera.isInView(echo.x, echo.y)) continue;
+      if (echo.opened || !this.camera.isInView(echo.x, echo.y, 1)) continue;
       // the watchtower marks echoes through the dark
       if (!map.isVisible(echo.x, echo.y) && !(echo.marked && map.isExplored(echo.x, echo.y))) continue;
       const { sx, sy } = this.camera.tileToScreen(echo.x, echo.y);
@@ -270,7 +270,7 @@ export class Renderer {
       const spot = this.motion.place(mark, now);
       const { sx, sy } = this.camera.tileToScreen(spot.x, spot.y);
       const shift = trail[i] ? 0 : Math.floor(ts * 0.3) * (i + 1);
-      const frame = (Math.floor(now / 320) + i) % 2;
+      const frame = this.still ? 0 : (Math.floor(now / 320) + i) % 2;
       const sprite = this.villagerSprite(`villager_${id}_${frame}`);
       if (sprite) {
         this.ctx.drawImage(sprite, sx - shift, sy, ts, ts);

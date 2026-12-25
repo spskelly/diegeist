@@ -17,6 +17,7 @@ import { getTownHint, initTownFields, enterTownScene, drawTownOverlay, talkToVil
 import { SHELTER_ENTRANCE_POS } from '../src/town.js';
 import { drawStartMenu, drawDeathSplash } from '../src/game-screens.js';
 import { Game } from '../src/game.js';
+import { saveRunState, hasSavedRun } from '../src/game-save.js';
 import { openTownPanel, drawTownPanel, handleTownPanelAction } from '../src/town-screens.js';
 import { VILLAGER_DEFS, BUILDING_DEFS } from '../src/town-data.js';
 
@@ -594,6 +595,24 @@ describe('smoother villagers', () => {
 
 // found by playtest 2026-12-25: a camera resting between tiles indexed tiles[10.4]
 describe('a camera between tiles', () => {
+  // review 2026-12-25: things at the edge vanished while still partly on screen
+  it('keeps a tile that is still partly on screen when given a margin', () => {
+    const camera = new Camera(320, 320, 2);
+    camera.centerOn(10.4, 20.6, 60, 60);
+    const x = Math.floor(camera.x);
+    expect(camera.isInView(x, 20)).toBe(false);
+    expect(camera.isInView(x, 20, 1)).toBe(true);
+    expect(camera.isInView(x - 1, 20, 1)).toBe(false);
+  });
+  it('turns smoothing off again after a resize, which resets it', () => {
+    const ctx = { imageSmoothingEnabled: true };
+    vi.stubGlobal('window', { innerWidth: 300, innerHeight: 200 });
+    const game = { canvas: {}, ctx, syncCameraViewport() {} };
+    Game.prototype.resizeCanvas.call(game);
+    expect(game.canvas).toEqual({ width: 300, height: 200 });
+    expect(ctx.imageSmoothingEnabled).toBe(false);
+  });
+
   afterEach(() => vi.unstubAllGlobals());
 
   it('draws the town and the dungeon', () => {
@@ -670,7 +689,10 @@ describe('start menu and death splash layout', () => {
     game.ui = { regions: [] };
     game.classOrder = ['fighter', 'archer', 'mage'];
     game.startMenuIndex = 0;
-    if (save) localStorage.setItem('diegeist.run.v1', JSON.stringify({ version: 1 }));
+    if (save) {
+      saveRunState(makeRunGame());
+      expect(hasSavedRun()).toBe(true); // a damaged run is ignored, which would make these tests pass for nothing
+    }
     return game;
   }
 
@@ -679,6 +701,14 @@ describe('start menu and death splash layout', () => {
     drawStartMenu(game);
     expect(game.ui.regions.map(r => r.meta?.label).filter(Boolean)).toEqual(['Enter Town']);
     expect(game.ctx.texts.map(t => t.text)).not.toContain('H: Town');
+  });
+
+  // review 2026-12-25: with a saved run the class stats ran into the essence line at 375x553
+  it.each([[375, 553], [390, 844], [375, 667], [360, 640]])('start menu stats stay above the essence line at %ix%i with a saved run', (w, h) => {
+    const game = screen([w, h], true);
+    drawStartMenu(game);
+    const line = (start) => game.ctx.texts.find(t => t.text.startsWith(start));
+    expect(line('Stored Essence').y - line('HP:').y).toBeGreaterThanOrEqual(14);
   });
 
   it('centers YOU DIED on a phone', () => {

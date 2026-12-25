@@ -207,7 +207,11 @@ describe('screens', () => {
 
   it('map markers stand out from the floor', () => {
     const map = screens.MAP_COLORS;
-    for (const key of ['player', 'enemy', 'item', 'stairs']) {
+    // review 2026-12-25: open doors had become floor-colored, and bosses looked like any enemy
+    expect(new Set([map.door, map.doorOpen, map.floor, map.corridor]).size).toBe(4);
+    expect(map.doorOpenDim).toBeDefined();
+    expect(map.boss).not.toBe(map.enemy);
+    for (const key of ['player', 'enemy', 'boss', 'item', 'stairs']) {
       expect(map[key]).not.toBe(map.floor);
       expect(contrast(map[key], map.back), key).toBeGreaterThanOrEqual(4.5);
     }

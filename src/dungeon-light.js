@@ -24,8 +24,15 @@ export class DungeonLight {
     this.map = map;
     this.fresh = true;
     this.level = new Float32Array(map.width * map.height);
-    this.torch = new Float32Array(map.width * map.height);
     this.canvas = null;
+    this.kindle(torches);
+  }
+
+  // how much torchlight reaches each tile; again whenever a torch is found
+  kindle(torches) {
+    const map = this.map;
+    this.torches = torches;
+    this.torch = new Float32Array(map.width * map.height);
     for (const t of torches) {
       for (let y = Math.max(0, t.y - 1); y <= Math.min(map.height - 1, t.y + 5); y++) {
         for (let x = Math.max(0, t.x - 5); x <= Math.min(map.width - 1, t.x + 5); x++) {
@@ -39,6 +46,7 @@ export class DungeonLight {
 
   step(map, hero, radius, torches, now) {
     if (map !== this.map) this.reset(map, torches);
+    else if (torches !== this.torches) this.kindle(torches);
     const ease = this.fresh ? 1 : 1 - Math.exp(-Math.max(0, now - this.last) / LIGHT_EASE_MS);
     this.fresh = false;
     this.last = now;

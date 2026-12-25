@@ -56,8 +56,9 @@ export class Camera {
     };
   }
 
-  isInView(tileX, tileY) {
-    return tileX >= this.x && tileX < this.x + this.viewportWidth &&
-           tileY >= this.y && tileY < this.y + this.viewportHeight;
+  // margin, in tiles, keeps things that are partly on screen or reach into it
+  isInView(tileX, tileY, margin = 0) {
+    return tileX >= this.x - margin && tileX < this.x + this.viewportWidth + margin &&
+           tileY >= this.y - margin && tileY < this.y + this.viewportHeight + margin;
   }
 }

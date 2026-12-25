@@ -44,7 +44,7 @@ town already works.
 
 | What | Before | After | Budget |
 |---|---|---|---|
-| Page, gzipped (`gzip -9`) | 193,045 bytes | 207,490 bytes | +25% |
+| Page, gzipped (`gzip -9`) | 193,045 bytes | 208,147 bytes | +25% |
 | Median dungeon frame, 1280x800 | 0.75 ms | 2.7 ms | 4 ms |
 
 Frame time is `game.draw()` plus a one-pixel read-back that forces the drawing to finish, median of 60 frames in headless Chromium on the desktop (software drawing), on floors 1, 4, 7 and 10, with nothing else running. It has not been measured on a real phone.

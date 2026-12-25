@@ -194,3 +194,49 @@ describe('DungeonGround', () => {
     expect(() => ground.update(room(), 'wilds', { x0: -9, y0: -9, x1: 40, y1: 40 })).not.toThrow();
   });
 });
+
+// found in review 2026-12-25: rims, wall faces and torches gave away rooms not yet found
+describe('unexplored rooms stay secret', () => {
+  const shot = (map) => {
+    let floor;
+    const ground = new DungeonGround((w, h) => {
+      const ctx = recorder();
+      if (w === map.width * 16) floor = ctx;
+      return { width: w, height: h, getContext: () => ctx };
+    });
+    const view = { x0: 0, y0: 0, x1: map.width - 1, y1: map.height - 1 };
+    ground.update(map, 'dungeon', view);
+    return { ground, view, rects: floor.rects };
+  };
+  // the wall row y=4 is known; whatever lies below it is not
+  const half = (below) => {
+    const map = new GameMap(24, 9);
+    for (let x = 1; x < 23; x++) for (let y = 1; y < 4; y++) map.setTile(x, y, TILE.FLOOR);
+    if (below) for (let x = 1; x < 23; x++) for (let y = 5; y < 8; y++) map.setTile(x, y, TILE.FLOOR);
+    for (let x = 0; x < 24; x++) for (let y = 0; y < 5; y++) map.setExplored(x, y, true);
+    return map;
+  };
+  it('a wall looks the same whether or not a room is hidden behind it', () => {
+    expect(shot(half(true)).rects).toEqual(shot(half(false)).rects);
+  });
+  it('a torch over unseen ground is not lit until that ground is explored', () => {
+    const map = half(true);
+    const hidden = findTorches(map, 'dungeon').filter(t => t.y === 4);
+    expect(hidden.length).toBeGreaterThan(0);
+    const { ground, view } = shot(map);
+    expect(ground.torches.filter(t => t.y === 4)).toEqual([]);
+    expect(ground.torches.some(t => t.y === 0)).toBe(true);
+    for (let x = 0; x < 24; x++) map.setExplored(x, 5, true);
+    ground.update(map, 'dungeon', view);
+    expect(ground.torches.filter(t => t.y === 4)).toEqual(hidden);
+  });
+  it('the wall is painted again once the room behind it is found', () => {
+    const map = half(true);
+    const { ground, view, rects } = shot(map);
+    const n = rects.length;
+    map.setExplored(8, 5, true);
+    ground.update(map, 'dungeon', view);
+    expect(rects.length).toBeGreaterThan(n);
+    expect(rects.slice(n).some(r => r.y >= 64 && r.y < 80)).toBe(true);
+  });
+});

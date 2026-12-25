@@ -194,6 +194,8 @@ export class Game {
   resizeCanvas() {
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
+    // setting the size resets the context, which would blur the pixel art
+    if (this.ctx) this.ctx.imageSmoothingEnabled = false;
     if (this.hud) this.hud.resize(this.canvas.width, this.canvas.height);
     this.syncCameraViewport();
   }

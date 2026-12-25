@@ -45,7 +45,7 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 
 All art is drawn by code: no image files. Nothing here may change game state.
 
-- `dungeon-tiles.js` bakes each floor into one opaque canvas (`DungeonGround`), painting a tile the first time it is explored and again when its type changes. Looks per area are in `DUNGEON_ART`.
+- `dungeon-tiles.js` bakes each floor into one opaque canvas (`DungeonGround`), painting a tile when it is explored and again when it or a neighbor changes. Unexplored neighbors count as wall (`known`), so art never hints at hidden rooms; keep it that way. Looks per area are in `DUNGEON_ART`.
 - `dungeon-light.js` keeps one darkness value per tile and stretches it over the screen with smoothing. `dungeon-motion.js` derives gliding, lunges, hit flashes and death puffs from entity positions and hp.
 - `dungeon-sprites.js` draws characters (two idle frames, `<key>_0` and `<key>_1`), bosses and items; `getItemSpriteKey(item)` picks an item's icon. `sprites.js` is the registry.
 - `renderer.js` puts it together: ground, darkness, water and torches, items, echoes, enemies, player. Figures are drawn after the darkness so they stay readable.

@@ -65,3 +65,13 @@ describe('fading', () => {
     expect(light.at(4, 4)).toBeCloseTo(darknessAt(m, 4, 4, { x: 4, y: 4 }, 8), 5);
   });
 });
+
+it('a torch found later lights the floor it stands over, on the same map', () => {
+  const map = { width: 9, height: 9, isExplored: () => true, isVisible: () => true };
+  const light = new DungeonLight();
+  const hero = { x: 0, y: 0 };
+  light.step(map, hero, 8, [], 0);
+  const dark = light.at(5, 5);
+  light.step(map, hero, 8, [{ x: 5, y: 4 }], 5000);
+  expect(light.at(5, 5)).toBeLessThan(dark - 0.05);
+});

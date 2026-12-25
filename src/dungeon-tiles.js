@@ -397,7 +397,7 @@ export function paintDungeonTile(c, map, x, y, biome) {
     }
   }
   dgGroundShade(c, map, x, y);
-  const prop = propAt(map, x, y, biome);
+  const prop = propAt(map.real || map, x, y, biome);
   if (prop) dgPicture(c, px + 2 + Math.floor(tsHash(x, y, 23) * 3), py + 6 + Math.floor(tsHash(x, y, 24) * 3), prop);
 }
 
@@ -445,23 +445,44 @@ export class DungeonGround {
     for (let y = 0; y < map.height * 16; y += 64) {
       for (let x = 0; x < map.width * 16; x += 64) this.ctx.drawImage(this.beyond, x, y);
     }
-    this.painted = new Int16Array(map.width * map.height).fill(-1);
-    this.torches = findTorches(map, biome);
-    this.torchSpots = new Set(this.torches.map(t => `${t.x},${t.y}`));
+    this.painted = new Int32Array(map.width * map.height).fill(-1);
+    this.allTorches = findTorches(map, biome);
+    this.torches = [];
+    // what the player knows: unexplored ground counts as rock, so art never hints at hidden rooms
+    this.known = {
+      real: map, width: map.width, height: map.height, rooms: map.rooms,
+      getTile: (x, y) => (map.isExplored(x, y) ? map.getTile(x, y) : TILE.WALL),
+    };
+  }
+
+  // a tile's art depends on itself and its eight neighbors
+  signature(x, y) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum = sum * 8 + this.known.getTile(x + dx, y + dy);
+    return sum;
+  }
+
+  // a new array whenever a torch is found, so the light map knows to update
+  findKnownTorches() {
+    const found = this.allTorches.filter(t => this.map.isExplored(t.x, t.y) && this.map.isExplored(t.x, t.y + 1));
+    if (found.length !== this.torches.length) this.torches = found;
   }
 
   paint(x, y) {
-    paintDungeonTile(this.ctx, this.map, x, y, this.biome);
-    if (this.torchSpots.has(`${x},${y}`)) dgBracket(this.ctx, x * 16, y * 16);
-    this.painted[y * this.map.width + x] = this.map.getTile(x, y);
+    paintDungeonTile(this.ctx, this.known, x, y, this.biome);
+    if (this.torches.some(t => t.x === x && t.y === y)) dgBracket(this.ctx, x * 16, y * 16);
   }
 
   // view is an inclusive tile range
   update(map, biome, view) {
     if (map !== this.map || biome !== this.biome) this.reset(map, biome);
+    this.findKnownTorches();
     for (let y = Math.max(0, view.y0); y <= Math.min(map.height - 1, view.y1); y++) {
       for (let x = Math.max(0, view.x0); x <= Math.min(map.width - 1, view.x1); x++) {
-        if (!map.isExplored(x, y) || this.painted[y * map.width + x] === map.getTile(x, y)) continue;
+        if (!map.isExplored(x, y)) continue;
+        const look = this.signature(x, y);
+        if (this.painted[y * map.width + x] === look) continue;
+        this.painted[y * map.width + x] = look;
         this.paint(x, y);
       }
     }
