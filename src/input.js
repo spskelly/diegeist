@@ -21,6 +21,8 @@ const KEY_MAP = {
   '1':        { type: 'belt', slot: 0 },
   '2':        { type: 'belt', slot: 1 },
   '3':        { type: 'belt', slot: 2 },
+  '4':        { type: 'belt', slot: 3 },
+  b:          { type: 'build' },
   Enter:      { type: 'inventoryConfirm' },
   z:          { type: 'inventoryConfirm' },
   x:          { type: 'inventoryDrop' },
@@ -105,7 +107,10 @@ export class InputHandler {
     this._pointerUp = (e) => {
       if (!this.listening || !this.pointerStart) return;
       if (this.pointerStart.id !== undefined && e.pointerId !== undefined && e.pointerId !== this.pointerStart.id) return;
-      const gesture = classifyPointerGesture(this.pointerStart, toCanvas(e), performance.now() - this.pointerStart.t);
+      const end = toCanvas(e);
+      const gesture = classifyPointerGesture(this.pointerStart, end, performance.now() - this.pointerStart.t);
+      // how far the finger travelled, for dragging the town build ghost
+      this.lastDrag = { dx: end.x - this.pointerStart.x, dy: end.y - this.pointerStart.y };
       this.pointerStart = null;
       if (gesture) this.pendingAction = gesture;
       e.preventDefault();

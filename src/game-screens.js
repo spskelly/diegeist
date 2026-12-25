@@ -14,7 +14,6 @@ import {
   getInventoryGridColumns,
   getScrollView,
   drawScrollIndicators,
-  getHubMenuOptions,
   getItemSellValue,
   getSelectedAchievement,
   getSkillTreeNodes,
@@ -527,7 +526,7 @@ export function drawInventoryOverlay(game) {
       y + panelH - Math.round(36 * uiScale)
     );
     ctx.fillText(
-      '1/2/3: belt  Q/E/R/F: skill slot  C: auto belt  Tab/I/ESC: close',
+      '1-4: belt  Q/E/R/F: skill slot  C: auto belt  Tab/I/ESC: close',
       x + Math.round(16 * uiScale),
       y + panelH - Math.round(18 * uiScale)
     );
@@ -803,10 +802,10 @@ export function drawStartMenu(game) {
   ctx.fillText(`Stored Essence: ${essence}`, x + Math.round(26 * uiScale), y + panelH - Math.round(46 * uiScale));
   ctx.fillStyle = '#7f94ab';
   ctx.fillText('Enter/Z: Start Run', x + Math.round(26 * uiScale), y + panelH - Math.round(22 * uiScale));
-  ctx.fillText('H: Hub Menu', x + Math.round(210 * uiScale), y + panelH - Math.round(22 * uiScale));
+  ctx.fillText('H: Town', x + Math.round(210 * uiScale), y + panelH - Math.round(22 * uiScale));
   const sbW = Math.round(120 * uiScale);
   const sbH = Math.round(30 * uiScale);
-  drawButton(game, x + panelW - sbW * 2 - Math.round(36 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, 'Hub', { type: 'hub' });
+  drawButton(game, x + panelW - sbW * 2 - Math.round(36 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, 'Town', { type: 'hub' });
   drawButton(game, x + panelW - sbW - Math.round(24 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, hasSave && game.startMenuIndex === 0 ? 'Continue' : 'Start Run', { type: 'inventoryConfirm' }, { active: true });
 }
 
@@ -931,7 +930,7 @@ export function drawPostDeathMenu(game) {
     }
   }
 
-  const options = ['Retry', 'Hub', 'Main Menu'];
+  const options = ['Retry', 'Town', 'Main Menu'];
   for (let i = 0; i < options.length; i++) {
     const selected = i === game.postDeathMenuIndex;
     registerRegion(game, x + Math.round(18 * uiScale), y + Math.round(186 * uiScale) + matOffset + i * Math.round(36 * uiScale), Math.round(170 * uiScale), Math.round(34 * uiScale), rowConfirmAction('postDeathMenuIndex', i));
@@ -1004,83 +1003,8 @@ export function drawVictoryScreen(game) {
   ctx.fillStyle = '#86c99b';
   ctx.font = `${Math.round(12 * uiScale)}px monospace`;
   ctx.fillText('Press Enter to return to town', x + Math.round(20 * uiScale), y + panelH - Math.round(20 * uiScale));
-  ctx.fillText('Press H to open the Hub', x + Math.round(20 * uiScale), y + panelH - Math.round(36 * uiScale));
   registerRegion(game, 0, 0, w, h, { type: 'inventoryConfirm' });
-  drawButton(game, x + panelW - Math.round(200 * uiScale), y + panelH - Math.round(44 * uiScale), Math.round(80 * uiScale), Math.round(26 * uiScale), 'Hub', { type: 'hub' });
   drawButton(game, x + panelW - Math.round(108 * uiScale), y + panelH - Math.round(44 * uiScale), Math.round(88 * uiScale), Math.round(26 * uiScale), 'Town', { type: 'inventoryConfirm' }, { active: true });
-}
-
-export function drawHubMenu(game) {
-  const ctx = game.ctx;
-  const w = game.canvas.width;
-  const h = game.canvas.height;
-  const uiScale = Math.max(1, Math.min(1.5, Math.min(w, h) / 900));
-  const panelW = Math.min(Math.round(740 * uiScale), w - 40);
-  const panelH = Math.min(Math.round(430 * uiScale), h - 40);
-  const x = Math.floor((w - panelW) / 2);
-  const y = Math.floor((h - panelH) / 2);
-  const options = getHubMenuOptions();
-
-  ctx.fillStyle = '#0b0f16';
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#171d28';
-  ctx.fillRect(x, y, panelW, panelH);
-  ctx.strokeStyle = '#4f6075';
-  ctx.strokeRect(x, y, panelW, panelH);
-
-  ctx.fillStyle = '#e8eef5';
-  ctx.font = `${Math.round(32 * uiScale)}px monospace`;
-  ctx.fillText('HUB', x + Math.round(20 * uiScale), y + Math.round(46 * uiScale));
-
-  ctx.fillStyle = '#b7c7d8';
-  ctx.font = `${Math.round(14 * uiScale)}px monospace`;
-  ctx.fillText(`Essence: ${game.saveData?.currency || 0}`, x + Math.round(20 * uiScale), y + Math.round(78 * uiScale));
-  const pendingText = game.pendingStashLoadoutItem
-    ? `Pending loadout: ${game.pendingStashLoadoutItem.name}`
-    : 'Pending loadout: none';
-  ctx.fillText(pendingText, x + Math.round(220 * uiScale), y + Math.round(78 * uiScale));
-
-  // Material totals
-  const matNames = { timber: 'TMB', stone: 'STN', iron: 'IRN', crystal: 'CRY', aether: 'ATH' };
-  const matColors = { timber: '#c4a05a', stone: '#b8b8a8', iron: '#8eaaba', crystal: '#b48ee8', aether: '#d8b4ff' };
-  const mats = game.saveData?.materials || {};
-  ctx.font = `bold ${Math.round(12 * uiScale)}px monospace`;
-  let matX = x + Math.round(20 * uiScale);
-  const matY = y + Math.round(98 * uiScale);
-  for (const [key, abbr] of Object.entries(matNames)) {
-    const label = `${abbr}:${mats[key] || 0}`;
-    ctx.fillStyle = '#000000';
-    ctx.fillText(label, matX + 1, matY + 1);
-    ctx.fillStyle = matColors[key];
-    ctx.fillText(label, matX, matY);
-    matX += ctx.measureText(label).width + Math.round(12 * uiScale);
-  }
-
-  const optionY = y + Math.round(140 * uiScale);
-  for (let i = 0; i < options.length; i++) {
-    const selected = i === game.hubMenuIndex;
-    registerRegion(game, x + Math.round(20 * uiScale), optionY - Math.round(20 * uiScale) + i * Math.round(38 * uiScale), Math.round(280 * uiScale), Math.round(36 * uiScale), rowConfirmAction('hubMenuIndex', i));
-    if (selected) {
-      ctx.fillStyle = '#2b3a4d';
-      ctx.fillRect(x + Math.round(20 * uiScale), optionY - Math.round(20 * uiScale) + i * Math.round(38 * uiScale), Math.round(280 * uiScale), Math.round(28 * uiScale));
-    }
-    ctx.fillStyle = selected ? '#ffffff' : '#9db0c4';
-    ctx.font = `${Math.round(18 * uiScale)}px monospace`;
-    ctx.fillText(options[i], x + Math.round(30 * uiScale), optionY + i * Math.round(38 * uiScale));
-  }
-
-  ctx.fillStyle = '#9fb2c5';
-  ctx.font = `${Math.round(13 * uiScale)}px monospace`;
-  ctx.fillText(`Run stash candidates: ${game.hubRunCarryover.length}`, x + Math.round(340 * uiScale), y + Math.round(134 * uiScale));
-  ctx.fillText(`Last run: ${game.runSummary?.causeOfDeath || 'N/A'}`, x + Math.round(340 * uiScale), y + Math.round(156 * uiScale));
-  if (game.hubNotice) {
-    ctx.fillStyle = '#d9e7f5';
-    ctx.fillText(game.hubNotice, x + Math.round(340 * uiScale), y + Math.round(188 * uiScale));
-  }
-
-  ctx.fillStyle = '#7d8e9f';
-  ctx.font = `${Math.round(12 * uiScale)}px monospace`;
-  ctx.fillText('Up/Down: Select  Enter/Z: Confirm  ESC: Back', x + Math.round(20 * uiScale), y + panelH - Math.round(20 * uiScale));
 }
 
 export function drawHubShop(game) {
@@ -1426,11 +1350,11 @@ export function drawPauseMenu(game) {
     'Move: Arrows / tap a tile',
     'Attack: WASD / tap an enemy',
     'Wait: Space  Pick up: G  Stairs: >',
-    'Skills: Q/E/R/F  Belt: 1/2/3',
+    `Skills: Q/E/R/F  Belt: ${game.player?.belt?.length > 3 ? '1-4' : '1/2/3'}`,
     'Bag: I  Stats: P  Map: M  Menu: Esc',
   ] : [
     'Move: Arrows / tap a tile   Attack: WASD / tap an enemy',
-    'Wait: Space   Pick up: G   Stairs: >   Skills: Q/E/R/F   Belt: 1/2/3',
+    `Wait: Space   Pick up: G   Stairs: >   Skills: Q/E/R/F   Belt: ${game.player?.belt?.length > 3 ? '1-4' : '1/2/3'}`,
     'Inventory: I   Stats: P   Map: M   Menu: Esc',
   ];
   ctx.fillStyle = '#6f7d8a';
@@ -1577,10 +1501,9 @@ export function drawSkillTree(game) {
 
   // Header
   const className = classKey.charAt(0).toUpperCase() + classKey.slice(1);
-  const fromHub = game.skillTreeReturnState === 'hubMenu';
   ctx.fillStyle = '#e8eef5';
   ctx.font = `bold ${Math.round(18 * uiScale)}px monospace`;
-  const canSwitchClass = fromHub || game.skillTreeReturnState === 'town';
+  const canSwitchClass = game.skillTreeReturnState === 'town';
   const headerText = canSwitchClass ? `< ${className} Skill Tree >` : `${className} Skill Tree`;
   ctx.fillText(headerText, x + Math.round(20 * uiScale), y + Math.round(30 * uiScale));
   if (canSwitchClass) {

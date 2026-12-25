@@ -261,6 +261,8 @@ export function hasSavedRun() {
 export function startNewRun(game) {
   // an open portal holds the old run: settle it before anything else
   closePortal(game);
+  // a save-and-quit run is given up once another one starts
+  removeRunSnapshot();
   const town = game.saveData ? getTown(game.saveData) : null;
   const startAt = town && getUnlockedWaypoints(game.saveData).includes(town.startFloor) ? town.startFloor : 1;
   persistLastClassSelection(game);
@@ -285,7 +287,7 @@ export function startNewRun(game) {
   game.hubStashedFromRunCount = 0;
   game.runSummary = {
     classKey: game.selectedClass,
-    floorsReached: startAt,
+    floorsReached: startAt, startFloor: startAt,
     enemiesKilled: 0,
     currencyEarned: 0,
     causeOfDeath: null,

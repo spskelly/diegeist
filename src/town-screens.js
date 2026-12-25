@@ -783,17 +783,19 @@ function townGateEntries(game, panel, town) {
       confirm: (g) => townIntentAndClose(g, { type: 'returnPortal' }),
     });
     rows.push({ heading: true, title: 'A new descent closes the portal.', titleColor: TOWN_UI.unmet });
+  } else if (game.townSavedRun) {
+    rows.push({ heading: true, title: 'A new descent abandons your saved run.', titleColor: TOWN_UI.unmet });
   }
   const locked = WAYPOINT_DEFS.filter(w => !unlocked.includes(w.floor))
     .map(w => ({ text: `Floor ${w.floor} locked: reach it and restore ${w.restoration}%.`, color: TOWN_UI.faint }));
   rows.push({
     title: 'Descend', titleColor: TOWN_UI.amber, right: `Floor ${floor}, rank ${rank}`, rightColor: TOWN_UI.text,
-    lines: panel.armed ? [{ text: 'Confirm again to close the portal and descend.', color: TOWN_UI.unmet }] : [],
+    lines: panel.armed ? [{ text: 'Confirm again to give up the old run and descend.', color: TOWN_UI.unmet }] : [],
     confirmLabel: panel.armed ? 'Yes, go' : 'Descend',
     confirm: (g) => {
-      if (town.portal && !panel.armed) {
+      if ((town.portal || g.townSavedRun) && !panel.armed) {
         panel.armed = true;
-        return townRefuse(g, 'This closes your portal. Confirm again.');
+        return townRefuse(g, town.portal ? 'This closes your portal. Confirm again.' : 'This abandons your saved run. Confirm again.');
       }
       return townIntentAndClose(g, { type: 'descend', floor, rank });
     },
@@ -855,6 +857,7 @@ function townShelterEntries() {
   });
   return [
     hub('Stash', 'Gear kept between runs.', 'hubStash'),
+    hub('Supplies', 'Spend essence on permanent upgrades.', 'hubShop'),
     hub('Skill Tree', 'Spend skill points.', 'skillTree'),
     hub('Achievements', 'What you have done.', 'hubAchievements'),
     hub('Change class', 'Back to class select.', 'startMenu'),

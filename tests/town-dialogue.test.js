@@ -135,6 +135,15 @@ describe('line selection', () => {
     expect(pickVillagerLine(save, 'lena', {}).kind).toBe('story');
   });
 
+  // the player just came back: villagers talk about that before their own story
+  it('puts reactive lines ahead of story lines right after a return', () => {
+    const save = saveWith('lena');
+    markLineSeen(save, 'lena', 'lena_first');
+    expect(pickVillagerLine(save, 'lena', { lastCause: 'Goblin' }).kind).toBe('reactive');
+    expect(pickVillagerLine(save, 'lena', { victory: true, lastCause: 'Victory' }).kind).toBe('reactive');
+    expect(pickVillagerLine(save, 'lena', {}).kind).toBe('story');
+  });
+
   it('holds gated story lines until their condition is true', () => {
     const save = saveWith('lena');
     const early = drain(save, 'lena', {}).map(l => l.id);

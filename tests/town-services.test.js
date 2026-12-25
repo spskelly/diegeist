@@ -171,7 +171,7 @@ describe('computeTownRunEffects', () => {
 });
 
 describe('mergeRunEffects', () => {
-  const tree = () => ({ melee_damage_mult: 1.1, ranged_damage_mult: 1, magic_damage_mult: 1, max_hp_mult: 1.2, potion_healing_mult: 1, damage_reduction: 0.45, dodge_bonus: 0.45, magic_resistance: 0.55, crit_bonus: 0.1, death_save: false });
+  const tree = () => ({ melee_damage_mult: 1.1, ranged_damage_mult: 1, magic_damage_mult: 1, max_hp_mult: 1.2, potion_healing_mult: 1, damage_reduction: 0.45, dodge_bonus: 45, magic_resistance: 0.55, crit_bonus: 10, death_save: false });
 
   it('multiplies, adds, caps and never mutates inputs', () => {
     const town = { ...computeTownRunEffects(null), damage_bonus: 0.1, max_hp_bonus: 0.5, damage_reduction: 0.3, dodge_bonus: 0.3, magic_resistance: 0.3, crit_bonus: 0.05, enemy_hp_mult: 1.25, starting_potions: 2, extra_belt: 1 };
@@ -183,13 +183,21 @@ describe('mergeRunEffects', () => {
     expect(out.magic_damage_mult).toBeCloseTo(1.1);
     expect(out.max_hp_mult).toBeCloseTo(1.8);
     expect(out.damage_reduction).toBe(0.5);
-    expect(out.dodge_bonus).toBe(0.5);
+    expect(out.dodge_bonus).toBeCloseTo(75);
     expect(out.magic_resistance).toBe(0.6);
-    expect(out.crit_bonus).toBeCloseTo(0.15);
+    expect(out.crit_bonus).toBeCloseTo(15);
     expect(out.enemy_hp_mult).toBe(1.25);
     expect(out.starting_potions).toBe(2);
     expect(out.extra_belt).toBe(1);
     expect(out.death_save).toBe(false);
+  });
+
+  // 2026-12-25: a mixed-unit cap of 0.5 erased tree dodge (25 points became 0.5)
+  it('keeps tree dodge in points and caps only the town share', () => {
+    expect(mergeRunEffects({ dodge_bonus: 25 }, null).dodge_bonus).toBe(25);
+    expect(mergeRunEffects({ dodge_bonus: 25 }, { dodge_bonus: 0.9 }).dodge_bonus).toBe(75);
+    expect(mergeRunEffects({ crit_bonus: 12 }, { crit_bonus: 0.05 }).crit_bonus).toBeCloseTo(17);
+    expect(mergeRunEffects(null, { dodge_bonus: NaN }).dodge_bonus).toBe(0);
   });
 
   it('floors potion healing and handles null inputs and NaN', () => {
@@ -198,7 +206,7 @@ describe('mergeRunEffects', () => {
     expect(out.max_hp_mult).toBe(1);
     expect(out.enemy_hp_mult).toBe(1);
     const nan = mergeRunEffects(tree(), { crit_bonus: NaN, damage_bonus: 'x', enemy_damage_mult: NaN });
-    expect(nan.crit_bonus).toBeCloseTo(0.1);
+    expect(nan.crit_bonus).toBeCloseTo(10);
     expect(nan.melee_damage_mult).toBeCloseTo(1.1);
     expect(nan.enemy_damage_mult).toBe(1);
   });

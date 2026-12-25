@@ -171,6 +171,10 @@ export function mergeRunEffects(treeEffects, townEffects) {
     const sum = serviceFinite(out[key], 0) + serviceFinite(town[key], 0);
     out[key] = Object.hasOwn(EFFECT_CAPS, key) ? Math.min(EFFECT_CAPS[key], sum) : sum;
   }
+  // the tree (and combat) use percent points for dodge and crit, the town uses fractions
+  for (const [key, cap] of [['dodge_bonus', 0.5], ['crit_bonus', 1]]) {
+    out[key] = serviceFinite(treeEffects?.[key], 0) + Math.min(cap, serviceFinite(town[key], 0)) * 100;
+  }
   const damage = 1 + serviceFinite(town.damage_bonus, 0);
   for (const key of ['melee_damage_mult', 'ranged_damage_mult', 'magic_damage_mult']) {
     out[key] = serviceFinite(out[key], 1) * damage;
@@ -603,13 +607,17 @@ export function settleReturn(save, runSummary, runTallies, rng = Math.random) {
   const cause = runSummary?.causeOfDeath ?? null;
   const restorationBefore = getRestoration(save).percent;
 
-  const income = getTownIncome(save, floors);
+  // a waypoint start skips floors, and skipped floors earn nothing
+  const startedAt = Number.isInteger(runSummary?.startFloor) && runSummary.startFloor > 1 ? runSummary.startFloor : 1;
+  const walked = Math.max(Math.min(1, floors), floors - (startedAt - 1));
+  const income = getTownIncome(save, walked);
   for (const mat of MATERIALS) save.materials[mat] = (save.materials[mat] || 0) + income[mat];
   const bounties = payBounties(save, tallies);
 
   for (const biome of ['wilds', 'cave', 'dungeon']) addDeed(save, `kills_${biome}`, serviceCount(tallies.byBiome?.[biome]));
   addDeed(save, 'bosses', serviceCount(tallies.bosses));
   addDeed(save, 'returns', 1);
+  town.lastReturn = { cause, bosses: serviceCount(tallies.bosses), newDeepest: floors > (town.deeds.deepest || 0) };
   setDeedMax(save, 'deepest', floors);
 
   if (cause === 'Victory' && town.rank.selected === town.rank.unlocked && town.rank.unlocked < SERVICE_MAX_RANK) {

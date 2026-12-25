@@ -1,12 +1,14 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'fs';
+import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const SOURCE_ORDER = [
+export const SOURCE_ORDER = [
   'constants.js',
   'resources.js',
+  'town-data.js',
+  'town-state.js',
   'skill-tree.js',
   'game-map.js',
   'entity.js',
@@ -22,6 +24,8 @@ const SOURCE_ORDER = [
   'inventory.js',
   'skills.js',
   'progression.js',
+  'town-services.js',
+  'town-dialogue.js',
   'message-log.js',
   'input.js',
   'ui.js',
@@ -30,11 +34,16 @@ const SOURCE_ORDER = [
   'hud.js',
   'audio.js',
   'town.js',
+  'town-sprites.js',
+  'town-scene.js',
   'game-utils.js',
   'game-save.js',
+  'echoes.js',
   'game-actions.js',
   'game-floor.js',
   'game-screens.js',
+  'town-screens.js',
+  'town-controller.js',
   'game.js',
 ];
 
@@ -45,16 +54,47 @@ function stripImportsExports(code) {
     .trim();
 }
 
+// every source file must be listed once, or it silently goes missing from the game
+export function checkSourceOrder(files, order) {
+  const problems = [];
+  for (const file of files) if (!order.includes(file)) problems.push(`${file} is not in SOURCE_ORDER`);
+  order.forEach((file, i) => {
+    if (!files.includes(file)) problems.push(`${file} is listed but missing`);
+    if (order.indexOf(file) !== i) problems.push(`${file} is listed twice`);
+  });
+  return problems;
+}
+
+// all modules share one scope, so a repeated top-level name breaks or shadows.
+// top-level declarations start in column 0 in this codebase.
+export function findDuplicateNames(sources) {
+  const seen = new Map();
+  const problems = [];
+  const decl = /^(?:export\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/gm;
+  for (const { file, code } of sources) {
+    for (const [, name] of code.matchAll(decl)) {
+      if (seen.has(name)) problems.push(`${name} is declared in ${seen.get(name)} and ${file}`);
+      else seen.set(name, file);
+    }
+  }
+  return problems;
+}
+
+export function bundleSources(sources) {
+  return sources.map(({ file, code }) => `// --- ${file} ---\n` + stripImportsExports(code) + '\n\n').join('');
+}
+
 function build() {
   const template = readFileSync(join(__dirname, 'template.html'), 'utf-8');
+  const srcDir = join(__dirname, 'src');
+  const listed = checkSourceOrder(readdirSync(srcDir).filter(f => f.endsWith('.js')), SOURCE_ORDER);
+  if (listed.length) throw new Error(listed.join('\n'));
+  const sources = SOURCE_ORDER.map(file => ({ file, code: readFileSync(join(srcDir, file), 'utf-8') }));
+  const repeated = findDuplicateNames(sources);
+  if (repeated.length) throw new Error(repeated.join('\n'));
 
-  let combinedCode = '';
-  for (const file of SOURCE_ORDER) {
-    const code = readFileSync(join(__dirname, 'src', file), 'utf-8');
-    combinedCode += `// --- ${file} ---\n` + stripImportsExports(code) + '\n\n';
-  }
-
-  const output = template.replace('// {{GAME_CODE}}', combinedCode);
+  // a function replacement keeps "$" sequences in the code literal
+  const output = template.replace('// {{GAME_CODE}}', () => bundleSources(sources));
   const dist = join(__dirname, 'dist');
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, 'index.html'), output);
@@ -114,4 +154,4 @@ self.addEventListener('fetch', e => {
   console.log('Built dist/sw.js + dist/manifest.json');
 }
 
-build();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) build();

@@ -306,9 +306,11 @@ function collectDrawables(game, sprites, nowMs) {
   add('shelter', SHELTER_POS.x, SHELTER_POS.y + 1, { shadow: 30 });
   add(`beacon_${beaconStage(town.beacon?.level)}`, BEACON_POS.x, BEACON_POS.y, { shadow: 12, flicker: true });
 
+  // a building being moved is only drawn as its ghost
+  const moving = game.townBuild?.tool === 'move' ? game.townBuild.buildingId : null;
   for (const b of town.buildings || []) {
     const def = b && sceneDef(b.type);
-    if (!def) continue;
+    if (!def || (moving && b.id === moving)) continue;
     const level = Math.max(1, Math.min(3, Math.floor(b.level) || 1));
     add(`${b.type}_${level}`, b.x, b.y + def.h - 1, { shadow: b.type === 'farm' ? 0 : def.w * 16 - 4 });
   }

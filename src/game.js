@@ -1,7 +1,7 @@
 import { TurnSystem } from './turn-system.js';
 import { Camera } from './camera.js';
 import { computeFOV } from './fov.js';
-import { FOV_RADIUS, PLAYER_CLASSES, TILE, TOWN_MOVE_DELAY, BIOME_THEMES } from './constants.js';
+import { PLAYER_CLASSES, TILE } from './constants.js';
 import { MessageLog } from './message-log.js';
 import { InputHandler } from './input.js';
 import { SpriteRegistry } from './sprites.js';
@@ -10,8 +10,8 @@ import { HUD } from './hud.js';
 import { tickCooldowns, updateActiveSkills } from './skills.js';
 import { HubShop, loadSaveData, persistSaveData, ACHIEVEMENTS } from './progression.js';
 import { AudioManager, BIOME_KEYS } from './audio.js';
-import { resolvePassiveEffects, canInvestSkill, investSkill, createTreeActiveSkills } from './skill-tree.js';
-import { clearRegions, findRegion, registerRegion, drawButton } from './ui.js';
+import { canInvestSkill, investSkill, createTreeActiveSkills } from './skill-tree.js';
+import { clearRegions, findRegion } from './ui.js';
 import { findPath } from './pathfinding.js';
 
 // game-utils.js — shared helpers
@@ -27,7 +27,8 @@ import {
   updateCombatVfx,
   syncMilestoneAchievements,
   setAchievementProgress,
-  getHubMenuOptions,
+  refreshPassiveEffects,
+  getFovRadius,
   getSkillTreeNodes,
   getItemSellValue,
   getStashPaneItems,
@@ -52,8 +53,8 @@ import {
 // game-floor.js — floor generation & transitions
 import { startFloor, handleFloorTransition } from './game-floor.js';
 
-// town.js — town map & spawn
-import { buildTownMap, getTownSpawnPos, SHELTER_ENTRANCE_POS } from './town.js';
+// town-controller.js — the living town
+import { TOWN_BAR_HEIGHT, initTownFields, enterTownScene, updateTown, drawTownView, tapTown, swipeTown, reconcilePortal } from './town-controller.js';
 
 // game-screens.js — all draw functions
 import {
@@ -62,7 +63,6 @@ import {
   drawDeathSaveChoice,
   drawPostDeathMenu,
   drawVictoryScreen,
-  drawHubMenu,
   drawHubShop,
   drawHubStash,
   drawHubAchievements,
@@ -76,8 +76,6 @@ import {
 } from './game-screens.js';
 import { getXPForNextLevel, XP_TABLE } from './skill-tree.js';
 
-// height of the status bars drawn above and below the town view
-export const TOWN_BAR_HEIGHT = 30;
 // milliseconds between automatic steps when travelling to a tapped tile
 export const TRAVEL_STEP_MS = 70;
 
@@ -112,7 +110,6 @@ export class Game {
     this.startMenuIndex = 0;
     this.postDeathMenuIndex = 0;
     this.deathSplashFrames = 0;
-    this.hubMenuIndex = 0;
     this.hubShopCursor = 0;
     this.hubStashCursor = 0;
     this.hubRunItemsCursor = 0;
@@ -136,15 +133,11 @@ export class Game {
     this._settingsSavedAmbientBiome = null;
     this.skillTreeReturnState = 'pauseMenu';
     this.combatVfx = { floatingTexts: [], projectiles: [] };
-    this.townMap = null;
-    this.townPlayerPos = null;
-    this.townMoveTimer = 0;
-    this.townInteractPrompt = false;
+    initTownFields(this);
     // tap targets registered by the draw functions each frame
     this.ui = { regions: [] };
     // tap-to-travel state for the dungeon and the town
     this.travel = null;
-    this.townTravel = null;
   }
 
   init() {
@@ -186,7 +179,9 @@ export class Game {
       this.resizeCanvas();
     });
 
-    if (this.saveData.runHistory && this.saveData.runHistory.length > 0) {
+    // a reload with a portal open must land in town with the portal intact
+    const portalOpen = reconcilePortal(this.saveData);
+    if (portalOpen || this.saveData.runHistory?.length > 0) {
       this.enterTown();
     } else {
       this.state = 'startMenu';
@@ -238,39 +233,8 @@ export class Game {
     this.hubShopCursor = 0;
   }
 
-  enterHubMenu(notice = '') {
-    this.state = 'hubMenu';
-    this.player = null;
-    this.map = null;
-    this.hubMenuIndex = 0;
-    this.hubStashPane = 'stash';
-    this.hubStashCursor = 0;
-    this.hubRunItemsCursor = 0;
-    this.hubStashScrollOffset = 0;
-    this.hubRunScrollOffset = 0;
-    this.hubAchievementsCursor = 0;
-    this.hubAchievementsScrollOffset = 0;
-    this.hubShopScrollOffset = 0;
-    this.skillTreeScrollOffset = 0;
-    if (notice) this.hubNotice = notice;
-    this.refreshHubShop();
-    if (this.audio) this.audio.uiClick();
-  }
-
   enterTown(notice = '') {
-    this.state = 'town';
-    this.player = null;
-    this.map = null;
-    this.townMap = buildTownMap();
-    this.townPlayerPos = getTownSpawnPos(this.saveData);
-    this.townMoveTimer = 0;
-    this.townInteractPrompt = false;
-    this.sprites.setTown(BIOME_THEMES.town.palette);
-    this.syncCameraViewport();
-    if (this.audio) this.audio.startAmbientBiome('town');
-    this._currentAmbientBiome = 'town';
-    if (notice) this.hubNotice = notice;
-    this.refreshHubShop();
+    enterTownScene(this, notice);
   }
 
   captureRunItemsForHub(victory = false) {
@@ -343,77 +307,6 @@ export class Game {
 
   // --- State machine action handlers ---
 
-  handleTownUpdate(action) {
-    const currentTile = this.townMap.getTile(this.townPlayerPos.x, this.townPlayerPos.y);
-    this.townInteractPrompt = (currentTile === TILE.SHELTER_ENTRANCE);
-
-    if (action && action.type !== 'townTravel') this.townTravel = null;
-    if (action && action.type === 'townTravel') action = null;
-
-    if (action) {
-      if ((action.type === 'inventoryConfirm' || action.type === 'wait') && this.townInteractPrompt) {
-        this.saveData.townPlayerPos = { ...this.townPlayerPos };
-        persistSaveData(this.saveData);
-        this.enterHubMenu();
-        return;
-      }
-      if (action.type === 'close') {
-        this.state = 'startMenu';
-        if (this.audio) this.audio.uiClick();
-        return;
-      }
-      if (action.type === 'stats') {
-        this.skillTreeCursor = 0;
-        this.skillTreeScrollOffset = 0;
-        this.skillTreeReturnState = 'town';
-        this.state = 'skillTree';
-        if (this.audio) this.audio.uiClick();
-        return;
-      }
-    }
-
-    const now = this.getNowMs();
-    if (now - this.townMoveTimer >= TOWN_MOVE_DELAY) {
-      let dir = this.input.getHeldDirection();
-      if (dir) this.townTravel = null;
-      else if (this.townTravel) {
-        const next = this.townTravel.path.shift();
-        if (next) {
-          dir = { dx: next.x - this.townPlayerPos.x, dy: next.y - this.townPlayerPos.y };
-        }
-        if (this.townTravel.path.length === 0) {
-          const enter = this.townTravel.enterOnArrive;
-          this.townTravel = null;
-          if (enter) this.townTravel = { path: [], enterPending: true };
-        }
-      }
-      if (dir) {
-        const nx = this.townPlayerPos.x + dir.dx;
-        const ny = this.townPlayerPos.y + dir.dy;
-        if (nx >= 0 && nx < this.townMap.width && ny >= 0 && ny < this.townMap.height) {
-          const props = TILE.properties[this.townMap.getTile(nx, ny)];
-          if (props && props.walkable) {
-            this.townPlayerPos.x = nx;
-            this.townPlayerPos.y = ny;
-            this.camera.centerOn(this.townPlayerPos.x, this.townPlayerPos.y, this.townMap.width, this.townMap.height);
-            if (this.audio) this.audio.footstep();
-            this.townMoveTimer = now;
-          }
-        }
-      }
-      // a tap on the shelter walks to the door and steps inside
-      if (this.townTravel?.enterPending) {
-        this.townTravel = null;
-        const tile = this.townMap.getTile(this.townPlayerPos.x, this.townPlayerPos.y);
-        if (tile === TILE.SHELTER_ENTRANCE) {
-          this.saveData.townPlayerPos = { ...this.townPlayerPos };
-          persistSaveData(this.saveData);
-          this.enterHubMenu();
-        }
-      }
-    }
-  }
-
   // --- pointer input: taps and swipes become ordinary actions ---
 
   translatePointerAction(gesture) {
@@ -424,7 +317,7 @@ export class Game {
         return typeof region.action === 'function' ? region.action(this) : region.action;
       }
       if (this.state === 'playing' && !overlayOpen) return this.handleMapTap(gesture.x, gesture.y);
-      if (this.state === 'town') return this.handleTownTap(gesture.x, gesture.y);
+      if (this.state === 'town') return tapTown(this, gesture.x, gesture.y);
       if (this.state === 'deathSplash' || this.state === 'victory') return { type: 'inventoryConfirm' };
       return null;
     }
@@ -437,13 +330,7 @@ export class Game {
       if (enemy) return { type: 'attack', dx, dy };
       return { type: 'move', dx, dy };
     }
-    if (this.state === 'town' && this.townMap) {
-      const nx = this.townPlayerPos.x + dx;
-      const ny = this.townPlayerPos.y + dy;
-      const props = TILE.properties[this.townMap.getTile(nx, ny)];
-      if (props && props.walkable) this.townTravel = { path: [{ x: nx, y: ny }] };
-      return { type: 'townTravel' };
-    }
+    if (this.state === 'town' && this.townMap) return swipeTown(this, dx, dy);
     return { type: 'move', dx, dy };
   }
 
@@ -541,30 +428,6 @@ export class Game {
     t.lastStepMs = now;
     if (t.path.length === 0 && t.mode === 'explore') this.travel = null;
     return { type: 'move', dx, dy };
-  }
-
-  handleTownTap(sx, sy) {
-    if (!this.townMap) return null;
-    if (sy < TOWN_BAR_HEIGHT || sy > this.canvas.height - TOWN_BAR_HEIGHT) return null;
-    const { x, y } = this.camera.screenToTile(sx, sy);
-    if (!this.townMap.inBounds(x, y)) return null;
-    const tile = this.townMap.getTile(x, y);
-    let target = { x, y };
-    let enterOnArrive = false;
-    if (tile === TILE.SHELTER || tile === TILE.SHELTER_ENTRANCE) {
-      target = { ...SHELTER_ENTRANCE_POS };
-      enterOnArrive = true;
-    } else if (!TILE.properties[tile]?.walkable) {
-      return null;
-    }
-    if (target.x === this.townPlayerPos.x && target.y === this.townPlayerPos.y) {
-      return enterOnArrive ? { type: 'inventoryConfirm' } : null;
-    }
-    const passable = (tx, ty) => !!TILE.properties[this.townMap.getTile(tx, ty)]?.walkable;
-    const path = findPath(this.townMap, this.townPlayerPos.x, this.townPlayerPos.y, target.x, target.y, [], passable);
-    if (!path || path.length === 0) return null;
-    this.townTravel = { path, enterOnArrive };
-    return { type: 'townTravel' };
   }
 
   handleStartMenuAction(action) {
@@ -674,46 +537,10 @@ export class Game {
     }
   }
 
-  handleHubMenuAction(action) {
-    if (!action) return;
-    const options = getHubMenuOptions();
-    if (isDirectionalAction(action)) {
-      const delta = action.dy !== 0 ? action.dy : action.dx;
-      if (delta !== 0) {
-        this.hubMenuIndex = (this.hubMenuIndex + delta + options.length) % options.length;
-        if (this.audio) this.audio.uiClick();
-      }
-      return;
-    }
-    if (action.type === 'close') {
-      this.enterTown();
-      return;
-    }
-    if (action.type === 'inventoryConfirm' || action.type === 'wait') {
-      if (this.hubMenuIndex === 0) {
-        this.startNewRun();
-      } else if (this.hubMenuIndex === 1) {
-        this.state = 'hubShop';
-      } else if (this.hubMenuIndex === 2) {
-        this.skillTreeCursor = 0;
-        this.skillTreeScrollOffset = 0;
-        this.skillTreeReturnState = 'hubMenu';
-        this.state = 'skillTree';
-      } else if (this.hubMenuIndex === 3) {
-        this.state = 'hubStash';
-      } else if (this.hubMenuIndex === 4) {
-        this.state = 'hubAchievements';
-      } else {
-        this.state = 'startMenu';
-      }
-      if (this.audio) this.audio.uiClick();
-    }
-  }
-
   handleHubShopAction(action) {
     if (!action) return;
     if (action.type === 'close') {
-      this.state = 'hubMenu';
+      this.state = 'town';
       if (this.audio) this.audio.uiClick();
       return;
     }
@@ -745,7 +572,7 @@ export class Game {
   handleHubAchievementsAction(action) {
     if (!action) return;
     if (action.type === 'close') {
-      this.state = 'hubMenu';
+      this.state = 'town';
       if (this.audio) this.audio.uiClick();
       return;
     }
@@ -761,7 +588,7 @@ export class Game {
   handleHubStashAction(action) {
     if (!action) return;
     if (action.type === 'close') {
-      this.state = 'hubMenu';
+      this.state = 'town';
       if (this.audio) this.audio.uiClick();
       return;
     }
@@ -979,7 +806,7 @@ export class Game {
         if (this.audio) this.audio.uiClick();
       }
       const dx = action.dx || 0;
-      if (dx !== 0 && (this.skillTreeReturnState === 'hubMenu' || this.skillTreeReturnState === 'town')) {
+      if (dx !== 0 && this.skillTreeReturnState === 'town') {
         const idx = this.classOrder.indexOf(this.selectedClass);
         this.selectedClass = this.classOrder[(idx + dx + this.classOrder.length) % this.classOrder.length];
         this.skillTreeCursor = 0;
@@ -1011,7 +838,7 @@ export class Game {
     this.saveData.skillInvestments[classKey] = investments;
     this.saveData.skillPoints[classKey] = available - 1;
 
-    this.treePassiveEffects = resolvePassiveEffects(classKey, investments);
+    refreshPassiveEffects(this);
     // mid-run investment: rebuild the tree actives (keeping cooldowns) and hp
     if (this.player && this.player.playerClass === classKey) {
       const saved = Object.fromEntries((this.player.treeActiveSkills || []).map(s => [s.id, s.currentCooldown || 0]));
@@ -1058,11 +885,7 @@ export class Game {
       return;
     }
     if (this.state === 'town') {
-      this.handleTownUpdate(action);
-      return;
-    }
-    if (this.state === 'hubMenu') {
-      this.handleHubMenuAction(action);
+      updateTown(this, action);
       return;
     }
     if (this.state === 'hubShop') {
@@ -1185,69 +1008,12 @@ export class Game {
     }
 
     if (this.state !== 'playing') return;
-    computeFOV(this.map, this.player.position.x, this.player.position.y, FOV_RADIUS);
+    computeFOV(this.map, this.player.position.x, this.player.position.y, getFovRadius(this));
     this.camera.centerOn(this.player.position.x, this.player.position.y, this.map.width, this.map.height);
     this.runSummary.floorsReached = Math.max(this.runSummary.floorsReached, this.floorNumber);
   }
 
   // --- Town rendering ---
-
-  drawTown() {
-    this.renderer.render({ map: this.townMap, player: null });
-
-    const spriteKey = 'player_' + this.selectedClass;
-    const sprite = this.sprites.get(spriteKey);
-    if (sprite) {
-      const { sx, sy } = this.camera.tileToScreen(this.townPlayerPos.x, this.townPlayerPos.y);
-      this.ctx.drawImage(sprite, sx, sy, this.camera.tileSize, this.camera.tileSize);
-    }
-
-    if (this.townInteractPrompt) {
-      const cx = Math.floor(this.canvas.width / 2);
-      const py = this.canvas.height - 100;
-      this.ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
-      this.ctx.fillRect(cx - 130, py - 14, 260, 28);
-      this.ctx.fillStyle = '#ffd700';
-      this.ctx.font = '14px monospace';
-      this.ctx.textAlign = 'center';
-      this.ctx.fillText('Enter / Space : Enter Shelter', cx, py + 5);
-      this.ctx.textAlign = 'left';
-      registerRegion(this, cx - 130, py - 14, 260, 28, { type: 'inventoryConfirm' });
-    }
-
-    this.drawTownHUD();
-  }
-
-  drawTownHUD() {
-    const ctx = this.ctx;
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.fillRect(0, 0, w, TOWN_BAR_HEIGHT);
-    ctx.fillStyle = '#e0d8c0';
-    ctx.font = '14px monospace';
-    const classInfo = PLAYER_CLASSES[this.selectedClass];
-    const className = classInfo ? classInfo.name : this.selectedClass;
-    const lvl = this.saveData?.classLevels?.[this.selectedClass] || 1;
-    ctx.fillText(`${className} Lv.${lvl}`, 10, 20);
-
-    const essenceText = `Essence: ${this.saveData?.currency || 0}`;
-    ctx.fillStyle = '#ffd700';
-    ctx.fillText(essenceText, w - ctx.measureText(essenceText).width - 10, 20);
-
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.fillRect(0, h - TOWN_BAR_HEIGHT, w, TOWN_BAR_HEIGHT);
-    ctx.fillStyle = '#8a9aaa';
-    ctx.font = '12px monospace';
-    ctx.textAlign = 'center';
-    if (w >= 560) ctx.fillText('Arrows / tap: Move   Tap shelter: Enter', w / 2, h - 11);
-    ctx.textAlign = 'left';
-    // tappable buttons in the bottom bar
-    const btnH = TOWN_BAR_HEIGHT - 8;
-    drawButton(this, 8, h - TOWN_BAR_HEIGHT + 4, 70, btnH, 'Skills', { type: 'stats' }, { fontSize: 11 });
-    drawButton(this, w - 78, h - TOWN_BAR_HEIGHT + 4, 70, btnH, 'Menu', { type: 'close' }, { fontSize: 11 });
-  }
 
   // --- Main draw dispatcher ---
 
@@ -1273,11 +1039,7 @@ export class Game {
       return;
     }
     if (this.state === 'town') {
-      this.drawTown();
-      return;
-    }
-    if (this.state === 'hubMenu') {
-      drawHubMenu(this);
+      drawTownView(this, this.getNowMs());
       return;
     }
     if (this.state === 'hubShop') {

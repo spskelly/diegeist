@@ -694,9 +694,9 @@ export function pickVillagerLine(save, id, context) {
 
   const line = unseen.find(l => l.kind === 'first' && !record.met)
     || unseen.find(l => l.kind === 'gift' && record.gift)
-    || unseen.find(l => l.kind === 'story' && dialogueGateOpen(l.when, state))
     || unseen.find(l => l.kind === 'reactive'
-      && (l.when.trigger === 'neighbor' ? built.includes(l.when.built) : triggers[l.when.trigger]));
+      && (l.when.trigger === 'neighbor' ? built.includes(l.when.built) : triggers[l.when.trigger]))
+    || unseen.find(l => l.kind === 'story' && dialogueGateOpen(l.when, state));
   if (line) return { id: line.id, text: line.text, kind: line.kind };
 
   const pool = lines.filter(l => l.kind === 'filler' && l.when.mood === state.mood && l.id !== ctx.lastFillerId);

@@ -93,10 +93,6 @@ export function wrapTextLines(text, maxChars) {
   return lines;
 }
 
-export function getHubMenuOptions() {
-  return ['Start Run', 'Shop', 'Skill Tree', 'Stash', 'Achievements', 'Back to Class Select'];
-}
-
 export function clampScrollOffset(cursor, scrollOffset, maxVisible) {
   if (cursor < scrollOffset) return cursor;
   if (cursor >= scrollOffset + maxVisible) return cursor - maxVisible + 1;
@@ -441,10 +437,6 @@ export function refreshPassiveEffects(game) {
   const investments = game.saveData?.skillInvestments?.[cls] || {};
   const tree = resolvePassiveEffects(cls, investments);
   game.treePassiveEffects = mergeRunEffects(tree, game.runEffects);
-  // combat rolls dodge and crit in percent points (as the tree stores them), the town in fractions
-  for (const [key, cap] of [['dodge_bonus', 0.5], ['crit_bonus', 1]]) {
-    game.treePassiveEffects[key] = (tree[key] || 0) + Math.min(cap, game.runEffects?.[key] || 0) * 100;
-  }
 }
 
 export function getFovRadius(game) {
