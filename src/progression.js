@@ -1,7 +1,8 @@
 // src/progression.js
 
 import { repairItemIds } from './items.js';
-import { createTownState, normalizeTownState } from './town-state.js';
+import { LOADOUT_SLOT_COUNT } from './constants.js';
+import { createTownState, normalizeTownState, adoptSeptemberTown } from './town-state.js';
 
 export const ACHIEVEMENTS = [
   { id: 'rat_slayer', name: 'Rat Slayer', description: 'Kill 50 rats across all runs', condition: { type: 'kill', target: 'Rat', count: 50 }, bonus: { type: 'damage_mult', value: 1.05, scope: 'floor_1_2' } },
@@ -60,7 +61,10 @@ export class SaveData {
     this.permanentPerks = [];
     this.runHistory = [];
     this.settings = { sfxVolume: 0.7, ambientVolume: 0.7 };
-    this.pendingLoadoutItem = null;
+    // stash items packed for the next run
+    this.pendingLoadout = [];
+    // gear from the last run still waiting to be stashed: { items, victory, stashedCount }
+    this.runCarryover = null;
     this.materials = { timber: 0, stone: 0, iron: 0, crystal: 0, aether: 0 };
     this.classXP = { fighter: 0, archer: 0, mage: 0 };
     this.classLevels = { fighter: 1, archer: 1, mage: 1 };
@@ -148,7 +152,8 @@ export class SaveData {
       permanentPerks: this.permanentPerks,
       runHistory: this.runHistory,
       settings: this.settings,
-      pendingLoadoutItem: this.pendingLoadoutItem,
+      pendingLoadout: this.pendingLoadout,
+      runCarryover: this.runCarryover,
       materials: this.materials,
       classXP: this.classXP,
       classLevels: this.classLevels,
@@ -172,6 +177,8 @@ export class SaveData {
       save.town.deeds.deepest = save.runHistory.reduce((best, run) => Math.max(best, Number.isFinite(run.floorsReached) ? run.floorsReached : 0), 0);
       save.town.draughtOwed = true;
     }
+    if (preTown) adoptSeptemberTown(save, data);
+    for (const key of ['buildings', 'blueprints', 'brewedPotions', 'preRunBlessing']) delete save[key];
     // the INT bonus used to be written into every class's stats: take it back once
     const arcane = save.achievements?.arcane_mastery;
     if (arcane?.unlocked && !arcane.scoped) {
@@ -184,6 +191,15 @@ export class SaveData {
 
 const saveRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const saveNumber = (v, fallback, min = 0) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Math.max(min, Number(v)) : fallback);
+
+// queues items in order, one per slot. what does not fit goes to the stash, past its limit rather than lost
+export function packLoadout(save, items) {
+  for (const item of items) {
+    const taken = item.slot && save.pendingLoadout.some(q => q.slot === item.slot);
+    if (taken || save.pendingLoadout.length >= LOADOUT_SLOT_COUNT) save.stash.push(item);
+    else save.pendingLoadout.push(item);
+  }
+}
 
 // each damaged field falls back on its own, so one bad value never costs the save
 function repairSaveFields(save) {
@@ -205,7 +221,14 @@ function repairSaveFields(save) {
     if (!saveRecord(save.skillInvestments[key])) save.skillInvestments[key] = {};
   }
   for (const [stat, value] of Object.entries(save.permanentStats)) save.permanentStats[stat] = saveNumber(value, 0);
-  if (!saveRecord(save.pendingLoadoutItem)) save.pendingLoadoutItem = null;
+  // one item could be queued before the loadout had slots
+  const queued = [save.pendingLoadoutItem, ...(Array.isArray(save.pendingLoadout) ? save.pendingLoadout : [])].filter(saveRecord);
+  delete save.pendingLoadoutItem;
+  save.pendingLoadout = [];
+  packLoadout(save, queued);
+  const waiting = saveRecord(save.runCarryover) && Array.isArray(save.runCarryover.items) ? save.runCarryover.items.filter(saveRecord) : [];
+  save.runCarryover = waiting.length === 0 ? null
+    : { items: waiting, victory: save.runCarryover.victory === true, stashedCount: saveNumber(save.runCarryover.stashedCount, 0) };
   if (!saveRecord(save.townPlayerPos)) save.townPlayerPos = null;
   if (!saveRecord(save.town)) save.town = null;
 }
@@ -280,7 +303,7 @@ export function loadSaveData(storage = null) {
 // older saves numbered items per page load, so ids repeat. stored copies are rewritten
 function repairSavedItemIds(save, store) {
   const seen = new Set();
-  const stored = [...(Array.isArray(save.stash) ? save.stash : []), save.pendingLoadoutItem];
+  const stored = [...save.stash, ...save.pendingLoadout, ...(save.runCarryover?.items || [])];
   if (repairItemIds(stored, seen)) persistSaveData(save, store);
   let snapshot;
   try {

@@ -206,6 +206,13 @@ Companions, void biome, separate dungeon tiers, procedural terrain, cloud saves.
 - **Income:** farm and mine count floors walked, so floors skipped by a waypoint start earn nothing.
   A run dropped before clearing a floor, or a waypoint death without a kill, pays no income, counts
   no return and rerolls no offers.
+- **Loadout:** up to `LOADOUT_SLOT_COUNT` (3) stashed items go along, one per equipment slot. The
+  number comes from the September version and has not been tuned against this town's economy.
+- **Carryover:** items from a finished run wait in `runCarryover` until stashed. Worn gear is stashed
+  automatically after a victory. Starting a run with items still waiting asks for a second confirm.
+- **September saves:** the September 2026 release had a simpler town. `adoptSeptemberTown()` rebuilds
+  its buildings at the same level on the nearest free spot, turns blueprints into rescued villagers,
+  and refunds brews, blessings and anything that does not fit.
 - **Waypoint gear** is on loan and cannot be stashed.
 - **Recall:** the first run packs a free Recall Draught, recall is refused with an enemy adjacent
   (two tiles for a boss), and at most one brewed draught is packed per run.

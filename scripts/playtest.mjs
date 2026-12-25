@@ -451,6 +451,10 @@ async function townFlow(page, label, touch) {
     await press(page, 'Escape');
     check((await state(page)) === 'town', `${expected} should close back to town`);
   }
+  await press(page, 'k');
+  check((await state(page)) === 'skillTree', 'k should open the skill tree in town');
+  await press(page, 'Escape');
+  check((await state(page)) === 'town', 'the skill tree should close back to town');
   await driver.fixture('gate', { x: 15, y: 1 });
   await driver.choose('Descend');
   check((await state(page)) === 'playing', 'start run should enter the dungeon');
@@ -460,6 +464,10 @@ async function townFlow(page, label, touch) {
     await shot(page, prop);
     await press(page, 'Escape');
   }
+  await press(page, 'k');
+  check((await state(page)) === 'skillTree', 'k should open the skill tree');
+  await press(page, 'k');
+  check((await state(page)) === 'playing', 'k again should return to the run');
   await press(page, 'Escape');
   check((await state(page)) === 'pauseMenu', 'escape should pause');
   await press(page, 'ArrowDown'); await press(page, 'ArrowDown'); await press(page, 'Enter');
@@ -550,6 +558,10 @@ async function townFlow(page, label, touch) {
   for (let i = 0; i < 60 && (await page.evaluate(() => !!window.__game.travel)); i++) await page.waitForTimeout(40);
   const pos = await page.evaluate(() => ({ ...window.__game.player.position, turn: window.__game.turnCount }));
   check(pos.turn > startTurn, 'touch: tapping a tile should travel (turns advanced)');
+  await tapLabel('Skills');
+  check((await state(page)) === 'skillTree', 'touch: Skills opens the skill tree');
+  await shot(page, 'phone-skills');
+  await press(page, 'Escape');
   for (const [label, prop] of [['Bag', 'inventoryOpen'], ['Stats', 'statsOpen'], ['Map', 'mapOpen']]) {
     await tapLabel(label);
     check(await page.evaluate((p) => window.__game[p], prop), `touch: ${label} opens ${prop}`);

@@ -602,7 +602,6 @@ export function commitTownChange(game) {
   persistSaveData(save);
   // melded or tempered gear carried through a portal lives in the run snapshot
   if (getTown(save).portal) savePortalCarriedItems(game);
-  game.pendingStashLoadoutItem = save.pendingLoadoutItem || null;
   game.townMap = buildTownMap(getTown(save));
   game.townRevision = (game.townRevision || 0) + 1;
   if (!townWalkable(game.townMap, game.townPlayerPos.x, game.townPlayerPos.y)) game.townPlayerPos = getTownSpawnPos(save);
@@ -811,7 +810,7 @@ function updateTownWalk(game, action, now) {
       game.audio?.uiClick();
       return;
     }
-    if (action.type === 'stats') {
+    if (action.type === 'stats' || action.type === 'skillTree') {
       openTownHub(game, 'skillTree');
       game.audio?.uiClick();
       return;

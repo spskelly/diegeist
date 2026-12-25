@@ -1,6 +1,6 @@
 // pure rules over saveData.town. every operation that refuses changes nothing.
 
-import { TILE } from './constants.js';
+import { TILE, TOWN_SIZE } from './constants.js';
 import {
   TOWN_STATE_VERSION, MAX_BUILDING_LEVEL, BUILDING_DEFS, DECOR_DEFS, BRIDGE_COST,
   VILLAGER_DEFS, LORE_PAGES, TOME_DEFS, BREW_DEFS, BLESSING_DEFS, RUMOR_DEFS,
@@ -214,6 +214,54 @@ export function normalizeTownState(raw) {
     town.lastReturn = { cause: typeof last.cause === 'string' ? last.cause : null, bosses: toCount(last.bosses), newDeepest: last.newDeepest === true };
   }
   return town;
+}
+
+// --- saves from the September 2026 town ---
+
+// what that town charged, for paying back what has no place here
+const SEPTEMBER_COSTS = {
+  farm: [{ timber: 20 }, { timber: 30, stone: 10 }, { stone: 20, iron: 10 }],
+  mine: [{ timber: 20 }, { timber: 15, stone: 15 }, { stone: 20, iron: 10 }],
+  watchtower: [{ timber: 15 }, { timber: 20, stone: 10 }, { stone: 15, iron: 10 }],
+  library: [{ stone: 20, iron: 10 }, { iron: 15, crystal: 5 }, { crystal: 15, aether: 5 }],
+  forge: [{ timber: 20, stone: 15 }, { stone: 20, iron: 15 }, { iron: 20, crystal: 10 }],
+  apothecary: [{ timber: 15, stone: 10 }, { stone: 20, iron: 10 }, { iron: 15, crystal: 10 }],
+  shrine: [{ stone: 15, iron: 10 }, { iron: 15, crystal: 10 }, { crystal: 10, aether: 5 }],
+};
+const SEPTEMBER_BLUEPRINTS = ['forge', 'apothecary', 'shrine'];
+const SEPTEMBER_BREWS = {
+  'Minor Health Potion': { timber: 3 }, 'Major Health Potion': { stone: 4 }, 'Speed Potion': { iron: 3 }, 'Invisibility Potion': { iron: 3 },
+};
+
+// the closest spot to where the building stood, since footprints and terrain differ
+function findNearestSpot(town, type, x, y) {
+  const spots = [];
+  for (let sy = 0; sy < TOWN_SIZE; sy++) for (let sx = 0; sx < TOWN_SIZE; sx++) spots.push({ x: sx, y: sy, d: (sx - x) ** 2 + (sy - y) ** 2 });
+  spots.sort((a, b) => a.d - b.d);
+  return spots.find(spot => !findBuildingBlocker(town, { type, x: spot.x, y: spot.y })) || null;
+}
+
+// runs once, when a save has no town of the new kind yet
+export function adoptSeptemberTown(save, old) {
+  const town = getTown(save);
+  const payBack = cost => { for (const [key, n] of Object.entries(cost)) save.materials[key] += n; };
+  for (const b of asList(old.buildings)) {
+    const costs = isRecord(b) ? stateDef(SEPTEMBER_COSTS, b.type) : null;
+    if (!costs) continue;
+    const level = Math.min(MAX_BUILDING_LEVEL, Math.max(1, toCount(b.level, 1)));
+    rescueVillager(save, BUILDING_DEFS[b.type].villager);
+    const middle = TOWN_SIZE / 2;
+    const spot = town.buildings.some(o => o.type === b.type) ? null
+      : findNearestSpot(town, b.type, Number.isInteger(b.x) ? b.x : middle, Number.isInteger(b.y) ? b.y : middle);
+    if (spot) town.buildings.push({ id: newBuildingId(town, b.type), type: b.type, x: spot.x, y: spot.y, level });
+    else costs.slice(0, level).forEach(payBack);
+  }
+  // here a building is learned by finding the villager who runs it
+  for (const type of asList(old.blueprints)) {
+    if (SEPTEMBER_BLUEPRINTS.includes(type)) rescueVillager(save, BUILDING_DEFS[type].villager);
+  }
+  for (const potion of asList(old.brewedPotions)) payBack((isRecord(potion) && stateDef(SEPTEMBER_BREWS, potion.name)) || {});
+  if (isRecord(old.preRunBlessing)) payBack({ aether: 2 });
 }
 
 export function getTown(save) {

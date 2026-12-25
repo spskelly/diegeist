@@ -367,20 +367,24 @@ export class HUD {
       const btnH = Math.round(24 * s);
       const btnY = y + this.hudHeight - btnH - Math.round(5 * s);
       const buttons = [
-        ['Wait', { type: 'wait' }],
-        ['Pick up', { type: 'pickup' }],
-        ['Stairs', { type: 'descend' }],
-        ['Bag', { type: 'inventory' }],
-        ['Map', { type: 'map' }],
-        ['Stats', { type: 'stats' }],
-        ['Menu', { type: 'close' }],
+        ['Wait', 'Space', { type: 'wait' }],
+        ['Pick up', 'G', { type: 'pickup' }],
+        ['Stairs', '>', { type: 'descend' }],
+        ['Bag', 'I', { type: 'inventory' }],
+        ['Skills', 'K', { type: 'skillTree' }],
+        ['Map', 'M', { type: 'map' }],
+        ['Stats', 'P', { type: 'stats' }],
+        ['Menu', 'Esc', { type: 'close' }],
       ];
       const gap = Math.round(5 * s);
       const avail = this.canvasWidth - Math.round(24 * s);
-      const btnW = Math.min(Math.round(86 * s), Math.floor((avail - gap * (buttons.length - 1)) / buttons.length));
+      const btnW = Math.min(Math.round(96 * s), Math.floor((avail - gap * (buttons.length - 1)) / buttons.length));
       let bx = Math.round(12 * s);
-      for (const [label, action] of buttons) {
-        drawButton(game, bx, btnY, btnW, btnH, label, action, { fontSize: Math.round((btnW < 50 ? 9 : 11) * s) });
+      for (const [name, key, action] of buttons) {
+        // key names only where they fit, which also leaves them off phones
+        const label = btnW >= 80 * s ? `${name} [${key}]` : btnW < 36 * s && name === 'Pick up' ? 'Take' : name;
+        const fontSize = Math.min(Math.round((btnW < 50 ? 9 : 11) * s), Math.floor(btnW / label.length / 0.6));
+        drawButton(game, bx, btnY, btnW, btnH, label, action, { fontSize });
         bx += btnW + gap;
       }
     } else {

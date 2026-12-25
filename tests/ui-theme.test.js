@@ -121,13 +121,13 @@ describe('dungeon HUD look', () => {
     expect(nine[3] + 6).toBeLessThanOrEqual(belt[3]);
   });
 
-  it('registers 4 belt, 4 skill and 7 command regions', () => {
+  it('registers 4 belt, 4 skill and 8 command regions', () => {
     const game = makeRunGame();
     hudDraw(game, [390, 844], null, null);
     const types = game.ui.regions.map(r => r.action.type);
     expect(types.filter(t => t === 'skill')).toHaveLength(4);
     expect(types.filter(t => t === 'belt')).toHaveLength(game.player.belt.length);
-    expect(types).toHaveLength(8 + 7 - (4 - game.player.belt.length));
+    expect(types).toHaveLength(8 + 8 - (4 - game.player.belt.length));
   });
 
   it.each([[0, 5], [3, 0], [99, 5], [2, undefined]])('cooldown %s of %s shades inside its socket', (current, total) => {

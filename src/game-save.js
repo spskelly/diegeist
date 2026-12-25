@@ -6,7 +6,7 @@ import { Renderer } from './renderer.js';
 import { MessageLog } from './message-log.js';
 import { createPlayer } from './player.js';
 import { computeFOV } from './fov.js';
-import { SKILL_SLOT_COUNT, getBiome } from './constants.js';
+import { SKILL_SLOT_COUNT, LOADOUT_SLOT_COUNT, getBiome } from './constants.js';
 import { updateActiveSkills } from './skills.js';
 import { addToInventory, autoEquipIfSlotEmpty, assignToBelt } from './inventory.js';
 import { createStarterWeapon, createRecallDraught, generateItem, CONSUMABLE_TYPES } from './items.js';
@@ -214,7 +214,7 @@ export function loadRunState(game) {
   game.treeRegenCounter = 0;
   const investments = game.saveData?.skillInvestments?.[game.player.playerClass] || {};
   const tallies = createRunTallies();
-  game.runEffects = snapshot.runEffects || {};
+  game.runEffects = snapshot.runEffects || readOldBlessing(snapshot.runBlessing);
   game.runTallies = { ...tallies, ...snapshot.runTallies, byBiome: { ...tallies.byBiome, ...snapshot.runTallies?.byBiome } };
   setFollowers(game, Array.isArray(snapshot.followers) ? snapshot.followers : []);
   game.echoDrought = snapshot.echoDrought || 0;
@@ -255,6 +255,15 @@ export function loadRunState(game) {
   return true;
 }
 
+// runs saved by the September 2026 version carry a shrine blessing instead of run effects
+export function readOldBlessing(blessing) {
+  const strength = [1, 1.5, 2][Math.max(0, Math.min(2, (Number(blessing?.level) || 1) - 1))] || 1;
+  if (blessing?.id === 'vigor') return { max_hp_bonus: 0.15 * strength };
+  if (blessing?.id === 'might') return { damage_bonus: 0.1 * strength };
+  if (blessing?.id === 'fortune') return { crit_bonus: 0.1 * strength };
+  return {};
+}
+
 export function hasSavedRun() {
   return readRunSnapshot() !== null;
 }
@@ -284,9 +293,8 @@ export function startNewRun(game) {
   game.inventoryCursorByTab = { inventory: 0, equipment: 0 };
   game.deathSplashFrames = 0;
   game.postDeathMenuIndex = 0;
-  game.hubRunCarryover = [];
-  game.hubCanStashMultipleFromRun = false;
-  game.hubStashedFromRunCount = 0;
+  clearRunCarryover(game);
+  game.startRunConfirmPending = false;
   game.runSummary = {
     classKey: game.selectedClass,
     floorsReached: startAt, startFloor: startAt,
@@ -318,7 +326,7 @@ function recordLaunch(game) {
   const prep = getTown(save).prep;
   const launch = JSON.parse(JSON.stringify({
     brews: prep.brews, blessings: prep.blessings, rumor: prep.rumor, bounties: prep.bounties,
-    loadout: game.pendingStashLoadoutItem || null,
+    loadout: save.pendingLoadout,
     purchases: save.pendingRunPurchases || [],
     draughtOwed: getTown(save).draughtOwed,
   }));
@@ -369,21 +377,22 @@ export function applyStarterLoadout(game) {
 export function applyPendingHubLoadout(game) {
   if (!game.player || !game.saveData) return;
 
-  if (game.pendingStashLoadoutItem) {
-    const stashItem = cloneItem(game.pendingStashLoadoutItem);
-    stashItem.id = `stash_loadout_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
-    if (addToInventory(game.player, stashItem)) {
-      if (stashItem.slot && autoEquipIfSlotEmpty(game.player, stashItem.id)) {
-        updateActiveSkills(game.player);
-        recalcPlayerMaxHp(game);
-        game.messageLog.add(`Stash loadout equipped: ${stashItem.name}.`, game.turnCount);
-      } else {
-        game.messageLog.add(`Stash loadout added: ${stashItem.name}.`, game.turnCount);
-      }
+  // packed stash items ride along; anything with a free slot is worn right away
+  game.saveData.pendingLoadout.splice(0).forEach((packed, i) => {
+    const stashItem = cloneItem(packed);
+    stashItem.id = `stash_loadout_${Date.now()}_${i}_${Math.floor(Math.random() * 1e6)}`;
+    if (!addToInventory(game.player, stashItem)) {
+      game.messageLog.add(`No room for ${stashItem.name}; it stays in the stash.`, game.turnCount);
+      game.saveData.stash.push(packed);
+    } else if (stashItem.slot && autoEquipIfSlotEmpty(game.player, stashItem.id)) {
+      updateActiveSkills(game.player);
+      recalcPlayerMaxHp(game);
+      game.messageLog.add(`Stash loadout equipped: ${stashItem.name}.`, game.turnCount);
+    } else {
+      game.messageLog.add(`Stash loadout added: ${stashItem.name}.`, game.turnCount);
     }
-    game.pendingStashLoadoutItem = null;
-    game.saveData.pendingLoadoutItem = null;
-  }
+  });
+  persistSaveData(game.saveData);
 
   if (!Array.isArray(game.saveData.pendingRunPurchases) || game.saveData.pendingRunPurchases.length === 0) return;
 
@@ -538,4 +547,109 @@ export function makeMinorHealthPotion() {
     sprite: 'consumable',
     stackable: true,
   };
+}
+
+// --- gear waiting between runs, and the loadout for the next one ---
+
+export function persistRunCarryover(game) {
+  if (!game.saveData) return;
+  const items = game.hubRunCarryover;
+  game.saveData.runCarryover = items.length > 0
+    ? { items, victory: !!game.hubCanStashMultipleFromRun, stashedCount: game.hubStashedFromRunCount || 0 }
+    : null;
+  persistSaveData(game.saveData);
+}
+
+// the caller saves
+export function clearRunCarryover(game) {
+  game.hubRunCarryover = [];
+  game.hubCanStashMultipleFromRun = false;
+  game.hubStashedFromRunCount = 0;
+  game.hubRunItemsCursor = 0;
+  if (game.saveData) game.saveData.runCarryover = null;
+}
+
+// brings back gear that was still waiting when the page closed
+export function restoreRunCarryover(game) {
+  const saved = game.saveData?.runCarryover;
+  clearRunCarryover(game);
+  if (!saved) return;
+  game.saveData.runCarryover = saved;
+  game.hubRunCarryover = saved.items.map(cloneItem);
+  game.hubCanStashMultipleFromRun = !!saved.victory;
+  game.hubStashedFromRunCount = saved.stashedCount || 0;
+}
+
+// after a victory worn gear goes straight to the stash while it fits; everything else waits to be chosen
+export function captureRunItemsForHub(game, victory = false) {
+  // borrowed deep-start gear stays behind
+  const keepable = item => item && item.type !== 'consumable' && !item.waypoint;
+  const waiting = [];
+  let autoStashed = 0;
+  if (game.player) {
+    waiting.push(...game.player.inventory.filter(keepable).map(cloneItem));
+    for (const item of Object.values(game.player.equipment).filter(keepable)) {
+      if (victory && game.saveData?.addToStash(cloneItem(item))) autoStashed++;
+      else waiting.push(cloneItem(item));
+    }
+  }
+  clearRunCarryover(game);
+  game.hubRunCarryover = waiting;
+  game.hubCanStashMultipleFromRun = !!victory;
+  game.victoryNotice = '';
+  if (victory) {
+    const parts = [];
+    if (autoStashed > 0) parts.push(`${autoStashed} equipped item${autoStashed === 1 ? '' : 's'} moved to your stash.`);
+    if (waiting.length > 0) parts.push(`${waiting.length} bag item${waiting.length === 1 ? '' : 's'} waiting in Stash > Run Items.`);
+    game.victoryNotice = parts.join(' ');
+  }
+  persistRunCarryover(game);
+  return { autoStashed, carried: waiting.length };
+}
+
+// a new run gives up gear that was never stashed, so the first press only warns
+export function requestStartRun(game) {
+  const waiting = game.hubRunCarryover?.length || 0;
+  if (waiting > 0 && !game.startRunConfirmPending) {
+    game.startRunConfirmPending = true;
+    game.hubNotice = `${waiting} run item${waiting === 1 ? '' : 's'} not stashed will be lost. Confirm again to start.`;
+    if (game.audio) game.audio.uiClick();
+    return false;
+  }
+  game.startRunConfirmPending = false;
+  game.startNewRun();
+  return true;
+}
+
+// one item per equipment slot: a second helmet sends the first one back to the stash
+export function queueLoadoutItem(game, stashIndex) {
+  const save = game.saveData;
+  const item = save?.stash[stashIndex];
+  if (!item) return null;
+  const sameSlot = item.slot ? save.pendingLoadout.findIndex(q => q.slot === item.slot) : -1;
+  if (sameSlot === -1 && save.pendingLoadout.length >= LOADOUT_SLOT_COUNT) {
+    game.hubNotice = `Loadout is full (${LOADOUT_SLOT_COUNT} items). Unqueue something first.`;
+    return null;
+  }
+  save.removeFromStash(item);
+  const swapped = sameSlot === -1 ? null : save.pendingLoadout.splice(sameSlot, 1)[0];
+  if (swapped) save.stash.push(swapped);
+  save.pendingLoadout.push(item);
+  game.hubNotice = `Queued ${item.name} for next run${swapped ? ` (replaces ${swapped.name})` : ''}.`;
+  persistSaveData(save);
+  return item;
+}
+
+export function unqueueLoadoutItem(game, loadoutIndex) {
+  const save = game.saveData;
+  const item = save?.pendingLoadout[loadoutIndex];
+  if (!item) return null;
+  if (!save.addToStash(item)) {
+    game.hubNotice = 'Stash is full.';
+    return null;
+  }
+  save.pendingLoadout.splice(loadoutIndex, 1);
+  game.hubNotice = `Returned ${item.name} to stash.`;
+  persistSaveData(save);
+  return item;
 }

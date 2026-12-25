@@ -44,12 +44,16 @@ town already works.
 
 | What | Before | After | Budget |
 |---|---|---|---|
-| Page, gzipped (`gzip -9`) | 193,045 bytes | 208,900 bytes | +25% |
-| Median dungeon frame, 1280x800 | 0.75 ms | 2.7 ms | 4 ms |
+| Page, gzipped (`gzip -9`) | 193,045 bytes | 213,503 bytes with the September merge (208,900 before it) | +25% |
+| Median dungeon frame, 1280x800 | 0.75 ms | 2.7 ms; no change from the merge (both versions 4.2 to 5.4 ms side by side on a busy machine) | 4 ms |
 
 Frame time is `game.draw()` plus a one-pixel read-back that forces the drawing to finish, median of 60 frames in headless Chromium on the desktop (software drawing), on floors 1, 4, 7 and 10, with nothing else running. It has not been measured on a real phone.
 
 The first version took 4.4 ms. Baking the unexplored backdrop into the floor picture and not drawing under the bottom panel brought it to 2.7 ms. The floor picture and the smoothed light layer are most of what remains.
+
+### Weapon swings (2026-12-25)
+
+An attack shows the weapon in hand, using the same picture as its inventory icon. `SWING_GEAR` in `dungeon-motion.js` gives each icon a style, the direction it points and the pixel it turns around. `SWING_MS` is 260 ms, taken from the September version and judged by eye. One blow that hits several enemies is one swing, at the first of them. Bare hands punch and beasts claw. `ARMED_FOES` lists the enemies that hold a weapon.
 
 ### Drawing less when idle (2026-12-25)
 

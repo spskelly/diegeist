@@ -109,12 +109,12 @@ describe('H2: item ids never collide', () => {
     saveRunState(game);
     const save = game.saveData;
     save.stash = [legendary(), common()];
-    save.pendingLoadoutItem = { ...common(), name: 'PENDING' };
+    save.pendingLoadout = [{ ...common(), name: 'PENDING' }];
     persistSaveData(save);
 
     const loaded = loadSaveData();
     const snap = readRunSnapshot();
-    const all = [...loaded.stash, loaded.pendingLoadoutItem, ...snap.player.inventory,
+    const all = [...loaded.stash, ...loaded.pendingLoadout, ...snap.player.inventory,
       ...Object.values(snap.player.equipment), ...snap.player.belt, ...snap.map.items].filter(Boolean);
     expect(new Set(all.map(i => i.id)).size).toBe(all.length);
     expect(names(loaded.stash)).toEqual(['LEG', 'COM']);
@@ -331,12 +331,11 @@ describe('L4: a run lost to a reload never happened', () => {
     const town = getTown(save);
     town.prep = { brews: { bomb: 2 }, blessings: ['magpie'], rumor: 'restless', bounties: ['cull'] };
     save.pendingRunPurchases = ['starting_potions'];
-    save.pendingLoadoutItem = sword('loadout');
+    save.pendingLoadout = [sword('loadout')];
     return save;
   };
   const start = save => {
     const game = makeShellGame(save);
-    game.pendingStashLoadoutItem = save.pendingLoadoutItem;
     startNewRun(game);
     return game;
   };
@@ -348,7 +347,7 @@ describe('L4: a run lost to a reload never happened', () => {
     const save = reload();
     expect(getTown(save).prep).toEqual({ brews: { bomb: 2 }, blessings: ['magpie'], rumor: 'restless', bounties: ['cull'] });
     expect(save.pendingRunPurchases).toEqual(['starting_potions']);
-    expect(save.pendingLoadoutItem.name).toBe('Iron Sword');
+    expect(save.pendingLoadout[0].name).toBe('Iron Sword');
     getTown(save).prep.brews = {};
     persistSaveData(save);
     expect(getTown(reload()).prep.brews).toEqual({});
@@ -386,7 +385,7 @@ describe('L4: a run lost to a reload never happened', () => {
     game.hubStashCursor = row;
     game.handleHubStashAction({ type: 'inventoryConfirm' });
   };
-  const owned = save => names([...save.stash, save.pendingLoadoutItem].filter(Boolean)).sort();
+  const owned = save => names([...save.stash, ...save.pendingLoadout]).sort();
   const twoItems = () => {
     const save = builtSave({ apothecary: 3 });
     save.runHistory = [{}];
@@ -401,10 +400,10 @@ describe('L4: a run lost to a reload never happened', () => {
     queueRow(game, 0);
     game.startNewRun();
     const next = boot();
-    expect(next.pendingStashLoadoutItem?.name).toBe('A');
-    queueRow(next, 0);
+    expect(next.saveData.pendingLoadout[0]?.name).toBe('A');
+    queueRow(next, 1); // row 0 is A, already queued
     expect(owned(loadSaveData())).toEqual(['A', 'B']);
-    expect(loadSaveData().pendingLoadoutItem.name).toBe('B');
+    expect(loadSaveData().pendingLoadout[0].name).toBe('B');
   });
 
   it('a run started right after a lost one still carries the loadout', () => {
@@ -432,7 +431,7 @@ describe('L4: a run lost to a reload never happened', () => {
     boot();
     for (const save of [loadSaveData(), boot().saveData]) {
       expect(owned(save).filter(n => n !== 'F')).toEqual(['A', 'B']);
-      expect(save.pendingLoadoutItem.name).toBe('A');
+      expect(save.pendingLoadout[0].name).toBe('A');
       expect([...save.pendingRunPurchases].sort()).toEqual(['starting_potions', 'starting_sword']);
       expect(save.stash.filter(i => i.name === 'F')).toHaveLength(filler);
     }
@@ -446,7 +445,7 @@ describe('L4: a run lost to a reload never happened', () => {
     queueRow(paused, 1);
     loadRunState(paused);
     const save = boot().saveData;
-    expect(save.pendingLoadoutItem.name).toBe('B');
+    expect(save.pendingLoadout[0].name).toBe('B');
     expect(owned(save)).toEqual(['A', 'B']);
   });
 
@@ -465,7 +464,7 @@ describe('L4: a run lost to a reload never happened', () => {
     expect(returnThroughPortal(game)).toBe(true);
     const save = boot().saveData;
     expect(getTown(save).prep.brews).toEqual({});
-    expect(save.pendingLoadoutItem).toBeNull();
+    expect(save.pendingLoadout).toEqual([]);
     expect(getTown(save).launch).toBeNull();
   });
 });
@@ -544,7 +543,8 @@ describe('M4: A Full House delivers its extra groups on deep floors', () => {
           expect(enemies(g).filter(e => inRoom(room, e)).length).toBeLessThanOrEqual(8);
         }
       }
-      expect((crowded - plain) / 60).toBeGreaterThan(2.5);
+      // the true value on floor 9 is 3.1 and 60 floors measure it to about 0.4 (2026-12-25); the bug gave 0.2
+      expect((crowded - plain) / 60).toBeGreaterThan(1.8);
     }
     vi.restoreAllMocks();
   });
@@ -755,7 +755,7 @@ describe('L9: damaged fields load as clean defaults', () => {
     return loadSaveData();
   };
   const junk = [null, 'x', 5, true, [null, 'x'], {}];
-  const fields = ['runHistory', 'stash', 'materials', 'achievements', 'shopPurchases', 'pendingRunPurchases', 'permanentStats', 'permanentPerks', 'settings', 'pendingLoadoutItem', 'classXP', 'classLevels', 'skillPoints', 'skillInvestments', 'currency', 'town'];
+  const fields = ['runHistory', 'stash', 'materials', 'achievements', 'shopPurchases', 'pendingRunPurchases', 'permanentStats', 'permanentPerks', 'settings', 'pendingLoadoutItem', 'pendingLoadout', 'runCarryover', 'classXP', 'classLevels', 'skillPoints', 'skillInvestments', 'currency', 'town'];
 
   // 2026-12-25 rules review: runHistory null threw on every new run
   it.each(fields)('%s: a run still starts and ends, the rest survives', field => {

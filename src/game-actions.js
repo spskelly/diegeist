@@ -29,7 +29,7 @@ import {
   getInventoryGridColumns,
   addFloatingText,
   addHitFeedback,
-  addProjectileForDamageType,
+  addProjectileForDamageType, addLunge, addShot,
   addProjectile,
   addAchievementProgress,
   awardXP,
@@ -1021,8 +1021,8 @@ export function processPlayerAction(game, action) {
         game.messageLog.add(missMsg, game.turnCount);
         return false;
       }
-      addProjectileForDamageType(game, game.player, enemy, damageType);
     }
+    addProjectileForDamageType(game, game.player, enemy, damageType);
 
     const result = resolveCombat(game, game.player, enemy, {
       baseDamage: PLAYER_BASE_ATTACK,
@@ -1087,7 +1087,7 @@ export function processPlayerAction(game, action) {
           second = game.map.entities.find(e => e.type === 'enemy' && e.isAlive() && e.position.x === x && e.position.y === y) || null;
         }
         if (second) {
-          addProjectileForDamageType(game, enemy, second, 'ranged');
+          addShot(game, enemy, second, 'ranged');
           const pr = resolveCombat(game, game.player, second, { baseDamage: PLAYER_BASE_ATTACK, damageType: 'ranged', weaponMultiplier: getPlayerWeaponMultiplier(game.player, 'ranged') });
           addHitFeedback(game, second, pr, 'player');
           game.messageLog.add(`Piercing Shot: the arrow also hits the ${second.name}${pr.hit ? ` for ${pr.damage}` : ''}!`, game.turnCount);
@@ -1101,7 +1101,7 @@ export function processPlayerAction(game, action) {
           Math.abs(e.position.x - enemy.position.x) + Math.abs(e.position.y - enemy.position.y) <= 3 &&
           game.map.isVisible(e.position.x, e.position.y));
         if (other) {
-          addProjectileForDamageType(game, enemy, other, 'magic');
+          addShot(game, enemy, other, 'magic');
           const cr = resolveCombat(game, game.player, other, { baseDamage: PLAYER_BASE_ATTACK, damageType: 'magic', weaponMultiplier: getPlayerWeaponMultiplier(game.player, 'magic'), damageMultiplier: 0.5 });
           addHitFeedback(game, other, cr, 'player');
           game.messageLog.add(`Chain Lightning arcs to the ${other.name}${cr.hit ? ` for ${cr.damage}` : ''}!`, game.turnCount);
@@ -1212,6 +1212,7 @@ export function runBossMechanic(game, boss) {
         if (clear) {
           boss.moveTo(player.position.x - dx, player.position.y - dy);
           game.messageLog.add('The Void Tyrant charges!', game.turnCount, '#ff6a6a');
+          addLunge(game, boss, player);
           const result = resolveCombat(game, boss, player, { baseDamage: ENEMY_BASE_ATTACK, damageType: 'melee', weaponMultiplier: 1.5 });
           addHitFeedback(game, player, result, 'enemy');
           if (result.killed) {
@@ -1298,6 +1299,7 @@ export function processEnemyTurn(game, entity) {
     if (result.hit && !result.killed && (action.damageType || 'melee') === 'melee' &&
         game.treePassiveEffects?.retaliation_chance > 0 && entity.isAlive()) {
       if (Math.random() < game.treePassiveEffects.retaliation_chance) {
+        addLunge(game, game.player, entity);
         const retResult = resolveCombat(game, game.player, entity, {
           baseDamage: PLAYER_BASE_ATTACK,
           damageType: 'melee',

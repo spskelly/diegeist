@@ -32,6 +32,7 @@ const KEY_MAP = {
   p:          { type: 'stats' },
   h:          { type: 'hub' },
   m:          { type: 'map' },
+  k:          { type: 'skillTree' },
 };
 
 // a drag longer than this (in css pixels) is a swipe; anything shorter is a tap

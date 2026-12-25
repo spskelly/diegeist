@@ -819,12 +819,18 @@ function townGateEntries(game, panel, town) {
     .map(w => ({ text: `Floor ${w.floor} locked: reach it and restore ${w.restoration}%.`, color: TOWN_UI.faint }));
   rows.push({
     title: 'Descend', titleColor: TOWN_UI.amber, right: `Floor ${floor}, rank ${rank}`, rightColor: TOWN_UI.text,
-    lines: panel.armed ? [{ text: 'Confirm again to give up the old run and descend.', color: TOWN_UI.unmet }] : [],
+    lines: panel.armed ? [{ text: 'Confirm again to give that up and descend.', color: TOWN_UI.unmet }] : [],
     confirmLabel: panel.armed ? 'Yes, go' : 'Descend',
     confirm: (g) => {
-      if ((town.portal || g.townSavedRun) && !panel.armed) {
+      const waiting = g.hubRunCarryover?.length || 0;
+      const losses = [
+        town.portal && 'This closes your portal.',
+        !town.portal && g.townSavedRun && 'This abandons your saved run.',
+        waiting > 0 && `${waiting} run item${waiting === 1 ? '' : 's'} not stashed will be lost.`,
+      ].filter(Boolean);
+      if (losses.length > 0 && !panel.armed) {
         panel.armed = true;
-        return townRefuse(g, town.portal ? 'This closes your portal. Confirm again.' : 'This abandons your saved run. Confirm again.');
+        return townRefuse(g, `${losses.join(' ')} Confirm again.`);
       }
       return townIntentAndClose(g, { type: 'descend', floor, rank });
     },

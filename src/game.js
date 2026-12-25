@@ -41,6 +41,13 @@ import {
   saveRunState,
   loadRunState,
   hasSavedRun,
+  captureRunItemsForHub,
+  restoreRunCarryover,
+  persistRunCarryover,
+  clearRunCarryover,
+  requestStartRun,
+  queueLoadoutItem,
+  unqueueLoadoutItem,
   startNewRun,
   finalizeRun,
 } from './game-save.js';
@@ -126,7 +133,8 @@ export class Game {
     this.hubRunCarryover = [];
     this.hubCanStashMultipleFromRun = false;
     this.hubStashedFromRunCount = 0;
-    this.pendingStashLoadoutItem = null;
+    this.startRunConfirmPending = false;
+    this.victoryNotice = '';
     this.hubShop = new HubShop();
     this.pauseMenuIndex = 0;
     this.settingsMenuIndex = 0;
@@ -148,7 +156,7 @@ export class Game {
     // before anything reads the save: a lost run hands its loadout and purchases back here.
     // a reload with a portal open must land in town with the portal intact
     const portalOpen = reconcilePortal(this.saveData);
-    this.pendingStashLoadoutItem = this.saveData.pendingLoadoutItem || null;
+    restoreRunCarryover(this);
     if (this.saveData?.settings?.lastClass && this.classOrder.includes(this.saveData.settings.lastClass)) {
       this.selectedClass = this.saveData.settings.lastClass;
     }
@@ -244,24 +252,7 @@ export class Game {
     enterTownScene(this, notice);
   }
 
-  captureRunItemsForHub(victory = false) {
-    // borrowed deep-start gear stays behind
-    const keepable = item => item && item.type !== 'consumable' && !item.waypoint;
-    const sourceItems = [];
-    if (this.player) {
-      for (const item of this.player.inventory) {
-        if (!keepable(item)) continue;
-        sourceItems.push(cloneItem(item));
-      }
-      for (const item of Object.values(this.player.equipment)) {
-        if (keepable(item)) sourceItems.push(cloneItem(item));
-      }
-    }
-    this.hubRunCarryover = sourceItems;
-    this.hubCanStashMultipleFromRun = !!victory;
-    this.hubStashedFromRunCount = 0;
-    this.hubRunItemsCursor = 0;
-  }
+  captureRunItemsForHub(victory = false) { return captureRunItemsForHub(this, victory); }
 
   // --- Overlay toggles ---
 
@@ -500,13 +491,14 @@ export class Game {
             if (diff > 0) restored[key] = diff;
           }
           this.saveData.addMaterials(restored);
-          persistSaveData(this.saveData);
         }
-        this.hubRunCarryover = [];
+        clearRunCarryover(this);
+        persistSaveData(this.saveData);
       }
       this.state = 'postDeathMenu';
       // the town first: that is where the run is reported
       this.postDeathMenuIndex = 1;
+      this.hubNotice = '';
     }
   }
 
@@ -517,6 +509,8 @@ export class Game {
       if (delta !== 0) {
         const optionCount = 3;
         this.postDeathMenuIndex = (this.postDeathMenuIndex + delta + optionCount) % optionCount;
+        this.startRunConfirmPending = false;
+        this.hubNotice = '';
         if (this.audio) this.audio.uiClick();
       }
       return;
@@ -527,7 +521,7 @@ export class Game {
     }
     if (action.type === 'inventoryConfirm' || action.type === 'wait') {
       if (this.postDeathMenuIndex === 0) {
-        this.startNewRun();
+        requestStartRun(this);
       } else if (this.postDeathMenuIndex === 1) {
         this.enterTown();
       } else {
@@ -539,11 +533,11 @@ export class Game {
   handleVictoryAction(action) {
     if (!action) return;
     if (action.type === 'hub') {
-      this.enterTown('Victory rewards available in stash.');
+      this.enterTown(this.victoryNotice);
       return;
     }
     if (action.type === 'inventoryConfirm' || action.type === 'wait' || action.type === 'close') {
-      this.enterTown();
+      this.enterTown(this.victoryNotice);
     }
   }
 
@@ -623,19 +617,13 @@ export class Game {
 
     if (action.type === 'inventoryConfirm' || action.type === 'wait') {
       if (this.hubStashPane === 'stash') {
-        if (!this.saveData.stash || this.saveData.stash.length === 0) return;
-        const idx = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));
-        const removed = this.saveData.removeFromStash(this.saveData.stash[idx]);
-        if (!removed) return;
-        if (this.pendingStashLoadoutItem) {
-          this.saveData.addToStash(this.pendingStashLoadoutItem);
-        }
-        this.pendingStashLoadoutItem = cloneItem(removed);
-        this.saveData.pendingLoadoutItem = this.pendingStashLoadoutItem;
-        this.hubNotice = `Queued ${removed.name} for next run.`;
-        this.hubStashCursor = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));
-        persistSaveData(this.saveData);
-        if (this.audio) this.audio.itemPickup();
+        const rows = getStashPaneItems(this);
+        if (rows.length === 0) return;
+        const queued = this.saveData.pendingLoadout.length;
+        const idx = Math.max(0, Math.min(this.hubStashCursor, rows.length - 1));
+        const moved = idx < queued ? unqueueLoadoutItem(this, idx) : queueLoadoutItem(this, idx - queued);
+        this.clampStashCursor();
+        if (this.audio) moved ? this.audio.itemPickup() : this.audio.uiClick();
         return;
       }
 
@@ -658,35 +646,30 @@ export class Game {
       this.hubNotice = `Stashed: ${item.name}.`;
       this.hubRunItemsCursor = Math.max(0, Math.min(this.hubRunItemsCursor, this.hubRunCarryover.length - 1));
       setAchievementProgress(this, 'collector', this.saveData.stash.length);
-      persistSaveData(this.saveData);
+      persistRunCarryover(this);
       if (this.audio) this.audio.itemPickup();
     }
 
-    if (action.type === 'inventoryDrop') {
-      if (this.pendingStashLoadoutItem) {
-        const returned = this.saveData.addToStash(this.pendingStashLoadoutItem);
-        if (returned) {
-          this.hubNotice = `Returned ${this.pendingStashLoadoutItem.name} to stash.`;
-          this.pendingStashLoadoutItem = null;
-          this.saveData.pendingLoadoutItem = null;
-          persistSaveData(this.saveData);
-          if (this.audio) this.audio.uiClick();
-        } else {
-          this.hubNotice = 'Stash is full.';
-          if (this.audio) this.audio.uiClick();
-        }
-      } else if (this.hubStashPane === 'stash' && this.saveData.stash && this.saveData.stash.length > 0) {
-        const idx = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));
-        const item = this.saveData.stash[idx];
+    if (action.type === 'inventoryDrop' && this.hubStashPane === 'stash') {
+      const queued = this.saveData.pendingLoadout.length;
+      const idx = Math.max(0, Math.min(this.hubStashCursor, queued + this.saveData.stash.length - 1));
+      const item = this.saveData.stash[idx - queued];
+      if (idx < queued) unqueueLoadoutItem(this, idx);
+      else if (item) {
         const value = withGiftEssence(this.saveData, getItemSellValue(item));
         this.saveData.removeFromStash(item);
         this.saveData.currency = (this.saveData.currency || 0) + value;
         this.hubNotice = `Sold ${item.name} for ${value} essence.`;
-        this.hubStashCursor = Math.max(0, Math.min(this.hubStashCursor, this.saveData.stash.length - 1));
         persistSaveData(this.saveData);
-        if (this.audio) this.audio.uiClick();
       }
+      this.clampStashCursor();
+      if (this.audio) this.audio.uiClick();
     }
+  }
+
+  clampStashCursor() {
+    const rows = this.saveData.pendingLoadout.length + this.saveData.stash.length;
+    this.hubStashCursor = Math.max(0, Math.min(this.hubStashCursor, rows - 1));
   }
 
   handlePauseMenuAction(action) {
@@ -709,10 +692,7 @@ export class Game {
       if (this.pauseMenuIndex === 0) {
         this.state = 'playing';
       } else if (this.pauseMenuIndex === 1) {
-        this.skillTreeCursor = 0;
-        this.skillTreeScrollOffset = 0;
-        this.skillTreeReturnState = 'pauseMenu';
-        this.state = 'skillTree';
+        this.openSkillTree('pauseMenu');
       } else if (this.pauseMenuIndex === 2) {
         this.settingsMenuIndex = 0;
         this.settingsPreviewBiome = null;
@@ -799,9 +779,16 @@ export class Game {
     if (this.audio) this.audio.uiClick();
   }
 
+  openSkillTree(returnState) {
+    this.skillTreeCursor = 0;
+    this.skillTreeScrollOffset = 0;
+    this.skillTreeReturnState = returnState;
+    this.state = 'skillTree';
+  }
+
   handleSkillTreeAction(action) {
     if (!action) return;
-    if (action.type === 'close') {
+    if (action.type === 'close' || action.type === 'skillTree') {
       this.state = this.skillTreeReturnState || 'pauseMenu';
       if (this.audio) this.audio.uiClick();
       return;
@@ -948,6 +935,12 @@ export class Game {
     }
     if (action.type === 'inventory' || action.type === 'inventoryTab') {
       this.toggleInventoryOverlay();
+      return;
+    }
+    if (action.type === 'skillTree') {
+      this.travel = null;
+      this.openSkillTree('playing');
+      if (this.audio) this.audio.uiClick();
       return;
     }
     if (action.type === 'stats') {

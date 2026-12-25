@@ -34,7 +34,7 @@ function makeGame() {
     audio: null,
     sprites: null,
     camera: new Camera(800, 600),
-    pendingStashLoadoutItem: null,
+    hubRunCarryover: [],
     captureRunItemsForHub() {},
     syncMilestoneAchievements() {},
   };

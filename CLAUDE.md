@@ -38,6 +38,8 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 - Panels do not change game state directly. They set `game.townIntent` (leave, build, descend) or `game.townDirty` (save changed); `consumeTownSignals()` acts on them.
 - Town effects: `computeTownRunEffects(save)` is stored as `game.runEffects` at run start, and `refreshPassiveEffects(game)` merges it with the skill tree into `game.treePassiveEffects`.
 - Run snapshot: `run-snapshot.js` reads, validates and removes the stored run; `saveRunState`/`loadRunState` in `game-save.js` fill it, including `runEffects` and the `portal` flag. A new run settles any stored run first.
+- Loadout: `save.pendingLoadout` holds up to `LOADOUT_SLOT_COUNT` items, one per slot. `save.runCarryover` keeps items brought back from a run until they are stashed or a new run starts. `packLoadout()` sends whatever does not fit to the stash.
+- Saves from the September 2026 town (`buildings`, `blueprints`, `brewedPotions`, `preRunBlessing`) are converted once by `adoptSeptemberTown()`.
 - Saves are normalized by `normalizeTownState()` when save data loads (`progression.js`) and by `getTown()` when the stored shape is unusable. A new field in `createTownState()` must also be carried by `normalizeTownState()`.
 - Numbers and their evidence are in `docs/town-tuning.md`; rerun `scripts/town-sim.mjs` after changing them. Design: `docs/superpowers/specs/2026-12-25-town-restoration-design.md`.
 
@@ -46,7 +48,7 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 All art is drawn by code: no image files. Nothing here may change game state.
 
 - `dungeon-tiles.js` bakes each floor into one opaque canvas (`DungeonGround`), painting a tile when it is explored and again when it or a neighbor changes. Unexplored neighbors count as wall (`known`), so art never hints at hidden rooms; keep it that way. Looks per area are in `DUNGEON_ART`.
-- `dungeon-light.js` keeps one darkness value per tile and stretches it over the screen with smoothing. `dungeon-motion.js` derives gliding, lunges, hit flashes and death puffs from entity positions and hp.
+- `dungeon-light.js` keeps one darkness value per tile and stretches it over the screen with smoothing. `dungeon-motion.js` derives gliding, lunges, weapon swings, hit flashes and death puffs from entity positions and hp. Every attack goes through `addProjectileForDamageType()` or `addLunge()` in `game-utils.js`, which is what makes the weapon swing; use `addShot()` for an arrow or bolt with no attacker behind it.
 - `dungeon-sprites.js` draws characters (two idle frames, `<key>_0` and `<key>_1`), bosses and items; `getItemSpriteKey(item)` picks an item's icon. `sprites.js` is the registry.
 - `renderer.js` puts it together: ground, darkness, water and torches, items, echoes, enemies, player. Figures are drawn after the darkness so they stay readable.
 - `frame-pacer.js` skips drawing (never `update()`) while nothing is moving: about 20 frames a second idle, 30 while villagers stroll. A new timed effect with no input, travel or `combatVfx` entry behind it must finish within `FRAME_ACTIVE_MS` or mark itself active there.

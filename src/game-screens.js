@@ -18,6 +18,7 @@ import {
   getSelectedAchievement,
   getSkillTreeNodes,
   getStashPaneItems,
+  getLoadoutLabel,
   getEntityStatsWithEquipment,
   getNaturalRegenInterval,
   getRegenAmount,
@@ -994,6 +995,13 @@ export function drawPostDeathMenu(game) {
     ctx.font = `${Math.round(18 * uiScale)}px monospace`;
     ctx.fillText(options[i], x + Math.round(28 * uiScale), optTop + i * step + Math.round(step / 2 + 4 * uiScale));
   }
+  if (game.startRunConfirmPending) {
+    ctx.fillStyle = UI_THEME.unmet;
+    ctx.font = `${Math.round(12 * uiScale)}px monospace`;
+    const warnX = x + Math.round(200 * uiScale);
+    wrapTownText(ctx, game.hubNotice, x + panelW - Math.round(12 * uiScale) - warnX)
+      .forEach((line, i) => ctx.fillText(line, warnX, optTop + Math.round((14 + i * 15) * uiScale)));
+  }
 
   ctx.fillStyle = UI_THEME.muted;
   ctx.font = `${Math.round(12 * uiScale)}px monospace`;
@@ -1160,7 +1168,8 @@ export function drawHubStash(game) {
   ctx.fillText(`Run Items (${game.hubRunCarryover.length})`, rightX + Math.round(8 * uiScale), paneTop + Math.round(17 * uiScale));
 
   // Scroll views for both panes
-  const stashItems = game.saveData.stash || [];
+  const queuedCount = game.saveData.pendingLoadout.length;
+  const stashItems = getStashPaneItems({ hubStashPane: 'stash', saveData: game.saveData });
   const stashSv = getScrollView(game.hubStashCursor, game.hubStashScrollOffset, stashItems.length, maxVisible);
   game.hubStashScrollOffset = stashSv.scrollOffset;
   const runSv = getScrollView(game.hubRunItemsCursor, game.hubRunScrollOffset, game.hubRunCarryover.length, maxVisible);
@@ -1182,7 +1191,7 @@ export function drawHubStash(game) {
     }
     ctx.fillStyle = selected ? UI_THEME.text : getRarityColor(stashItems[i].rarity, UI_THEME.text);
     ctx.font = `${Math.round(12 * uiScale)}px monospace`;
-    drawFitText(ctx, truncateLabel(stashItems[i].name, 24), leftX + Math.round(10 * uiScale), startY + row * lineH, leftX + paneW - 4);
+    drawFitText(ctx, `${i < queuedCount ? '> ' : ''}${truncateLabel(stashItems[i].name, 24)}`, leftX + Math.round(10 * uiScale), startY + row * lineH, leftX + paneW - 4);
   }
   drawScrollIndicators(ctx, leftX + Math.round(8 * uiScale),
     paneTop + Math.round(28 * uiScale), paneTop + paneHeight - Math.round(6 * uiScale),
@@ -1217,7 +1226,8 @@ export function drawHubStash(game) {
     ? (stashItems[game.hubStashCursor] || null)
     : (game.hubRunCarryover[game.hubRunItemsCursor] || null);
   const summaryLines = getStashItemSummaryLines(game, selectedItem);
-  if (selectedItem && game.hubStashPane === 'stash') {
+  const selectedQueued = game.hubStashPane === 'stash' && game.hubStashCursor < queuedCount;
+  if (selectedItem && game.hubStashPane === 'stash' && !selectedQueued) {
     summaryLines.push(`Sell value: ${withGiftEssence(game.saveData, getItemSellValue(selectedItem))} essence`);
   }
   ctx.font = `${Math.round(11 * uiScale)}px monospace`;
@@ -1228,9 +1238,9 @@ export function drawHubStash(game) {
 
   const statusY = bottomY + Math.round(50 * uiScale);
   ctx.font = `${Math.round(12 * uiScale)}px monospace`;
-  if (game.pendingStashLoadoutItem) {
-    ctx.fillStyle = UI_THEME.magic;
-    drawFitText(ctx, `Next run loadout: ${game.pendingStashLoadoutItem.name}`, x + Math.round(20 * uiScale), statusY, x + panelW - 8);
+  if (!game.hubNotice || queuedCount > 0) {
+    ctx.fillStyle = queuedCount > 0 ? UI_THEME.magic : UI_THEME.muted;
+    drawFitText(ctx, `Loadout ${getLoadoutLabel(game.saveData)}: ${game.saveData.pendingLoadout.map(i => i.name).join(', ') || 'choose Move to pack gear'}`, x + Math.round(20 * uiScale), statusY, x + panelW - 8);
   }
   if (game.hubNotice) {
     ctx.fillStyle = UI_THEME.amber;
@@ -1239,8 +1249,8 @@ export function drawHubStash(game) {
 
   ctx.fillStyle = UI_THEME.muted;
   let controls;
-  if (game.pendingStashLoadoutItem) {
-    controls = 'Arrows: navigate  Enter/Z: move  X: unqueue loadout  ESC: Back';
+  if (selectedQueued) {
+    controls = 'Arrows: navigate  Enter/Z or X: take out of loadout  ESC: Back';
   } else {
     controls = 'Arrows: navigate  Enter/Z: move  X: sell item  ESC: Back';
   }
@@ -1249,7 +1259,7 @@ export function drawHubStash(game) {
   const sbw = Math.round(72 * uiScale);
   const sby = y + panelH - Math.round(38 * uiScale);
   drawButton(game, x + panelW - sbw * 3 - Math.round(36 * uiScale), sby, sbw, Math.round(24 * uiScale), 'Move', { type: 'inventoryConfirm' }, { active: true });
-  drawButton(game, x + panelW - sbw * 2 - Math.round(28 * uiScale), sby, sbw, Math.round(24 * uiScale), game.pendingStashLoadoutItem ? 'Unqueue' : 'Sell', { type: 'inventoryDrop' });
+  drawButton(game, x + panelW - sbw * 2 - Math.round(28 * uiScale), sby, sbw, Math.round(24 * uiScale), selectedQueued ? 'Unqueue' : 'Sell', { type: 'inventoryDrop' });
   drawButton(game, x + panelW - sbw - Math.round(20 * uiScale), sby, sbw, Math.round(24 * uiScale), 'Back', { type: 'close' });
 }
 

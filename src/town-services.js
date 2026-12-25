@@ -2,7 +2,7 @@
 import { EQUIPMENT_SLOTS } from './constants.js';
 import { MATERIALS, createEmptyMaterials } from './resources.js';
 import { readStoredRun } from './run-snapshot.js';
-import { getAchievementBonuses, getStashLimit } from './progression.js';
+import { getAchievementBonuses, getStashLimit, packLoadout } from './progression.js';
 import { generateItem, generateConsumable, CONSUMABLE_TYPES } from './items.js';
 import { VILLAGER_DEFS, BUILDING_DEFS, DECOR_DEFS, VILLAGER_GIFTS, BREW_DEFS, TOME_DEFS, BLESSING_DEFS, RUMOR_DEFS, BOUNTY_DEFS, BEACON_MATERIAL_VALUE, BEACON_BASE_COST, BEACON_COST_GROWTH, BEACON_ESSENCE_PER_LEVEL } from './town-data.js';
 import { getTown, getEffectiveLevel, getOutputMultiplier, addDeed, setDeedMax, unlockDesign, claimGifts, getRestoration } from './town-state.js';
@@ -207,7 +207,7 @@ function isForgeGear(item) {
 
 export function getServiceItems(save, carriedItems = []) {
   const carried = getTown(save).portal ? serviceList(carriedItems) : [];
-  const all = [...serviceList(save.stash), save.pendingLoadoutItem, ...carried];
+  const all = [...serviceList(save.stash), ...serviceList(save.pendingLoadout), ...carried];
   return [...new Set(all)].filter(isForgeGear);
 }
 
@@ -290,11 +290,10 @@ export function meldItems(save, target, fodder, carriedItems = []) {
   const { item, fodder: food, statBonuses } = preview;
   item.statBonuses = statBonuses;
   item.melds = serviceCount(item.melds) + 1;
-  for (const list of [save.stash, carriedItems]) {
+  for (const list of [save.stash, save.pendingLoadout, carriedItems]) {
     const index = serviceList(list).indexOf(food);
     if (index >= 0) list.splice(index, 1);
   }
-  if (save.pendingLoadoutItem === food) save.pendingLoadoutItem = null;
   return serviceDone({ item, removed: food });
 }
 
@@ -648,9 +647,10 @@ export function restoreLostRun(save) {
   };
   if (launch.draughtOwed) town.draughtOwed = true;
   if (launch.loadout) {
-    // something else may have been queued while the run was saved. it goes back even past the stash limit
-    if (save.pendingLoadoutItem) save.stash.push(save.pendingLoadoutItem);
-    save.pendingLoadoutItem = launch.loadout;
+    // other items may have been queued while the run was saved. older saves packed a single item
+    const queued = serviceList(save.pendingLoadout);
+    save.pendingLoadout = [];
+    packLoadout(save, [].concat(launch.loadout, queued).filter(Boolean));
   }
   save.pendingRunPurchases = [...serviceList(launch.purchases), ...serviceList(save.pendingRunPurchases)];
   return true;

@@ -37,7 +37,7 @@ export function makeShellGame(save = new SaveData()) {
     camera: new Camera(800, 600),
     sprites: null,
     audio: null,
-    pendingStashLoadoutItem: null,
+    hubRunCarryover: [],
     runFinalized: false,
     captureRunItemsForHub() {},
     startFloor() { startFloor(this); },

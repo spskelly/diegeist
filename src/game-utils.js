@@ -1,4 +1,5 @@
-import { PLAYER_CLASSES, REGEN_FRACTION, FOV_RADIUS, getBiome } from './constants.js';
+import { SWING_MS } from './dungeon-motion.js';
+import { PLAYER_CLASSES, REGEN_FRACTION, FOV_RADIUS, LOADOUT_SLOT_COUNT, getBiome } from './constants.js';
 import { getEquippedStats } from './inventory.js';
 import { computePlayerMaxHp, getLevelStatBonuses } from './player.js';
 import { ACHIEVEMENTS, persistSaveData, getAchievementBonuses } from './progression.js';
@@ -261,8 +262,13 @@ export function getSkillTreeNodes(game) {
 }
 
 export function getStashPaneItems(game) {
-  if (game.hubStashPane === 'stash') return game.saveData.stash || [];
+  // queued loadout rows come first, then the stash proper
+  if (game.hubStashPane === 'stash') return [...game.saveData.pendingLoadout, ...(game.saveData.stash || [])];
   return game.hubRunCarryover || [];
+}
+
+export function getLoadoutLabel(save) {
+  return `${save.pendingLoadout.length}/${LOADOUT_SLOT_COUNT}`;
 }
 
 export function persistLastClassSelection(game) {
@@ -329,20 +335,26 @@ export function addHitFeedback(game, defender, result, source = 'player') {
 }
 
 // the attacker leans toward its target; drawn by the renderer, no effect on the turn
-export function addLunge(game, entity, target) {
+export function addLunge(game, entity, target, damageType = 'melee') {
   if (!game.combatVfx.lunges) game.combatVfx.lunges = [];
   game.combatVfx.lunges.push({
     entity,
     dx: target.position.x - entity.position.x,
     dy: target.position.y - entity.position.y,
+    damageType,
     startMs: getNowMs(),
-    durationMs: 200,
+    durationMs: SWING_MS,
   });
 }
 
 export function addProjectileForDamageType(game, fromEntity, toEntity, damageType) {
   if (!fromEntity || !toEntity) return;
-  addLunge(game, fromEntity, toEntity);
+  addLunge(game, fromEntity, toEntity, damageType);
+  addShot(game, fromEntity, toEntity, damageType);
+}
+
+// only the arrow or bolt, for one that flies on from a creature it already hit
+export function addShot(game, fromEntity, toEntity, damageType) {
   if (damageType === 'ranged') {
     addProjectile(game,
       fromEntity.position.x,

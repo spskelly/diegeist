@@ -14,6 +14,8 @@ export const HP_GROWTH_PER_LEVEL = 0.08;
 export const REGEN_FRACTION = 0.02;
 // q/e/r/f skill hotbar
 export const SKILL_SLOT_COUNT = 4;
+// stash items that can be queued for the next run, one per equipment slot
+export const LOADOUT_SLOT_COUNT = 3;
 export const STAT_NAMES = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'LCK'];
 
 export const RARITY = {

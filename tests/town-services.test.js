@@ -218,7 +218,7 @@ describe('getServiceItems', () => {
     const pending = sword({ id: 'p' });
     const carried = [sword({ id: 'c' })];
     save.stash = [sword(), { id: 'pot', type: 'consumable', slot: null, statBonuses: {} }, null, { id: 'x', slot: 'head' }];
-    save.pendingLoadoutItem = pending;
+    save.pendingLoadout = [pending];
     expect(getServiceItems(save, carried).map(i => i.id)).toEqual(['sw1', 'p']);
     getTown(save).portal = true;
     expect(getServiceItems(save, carried).map(i => i.id)).toEqual(['sw1', 'p', 'c']);
@@ -297,8 +297,8 @@ describe('temper', () => {
 
   it('works on the pending loadout and on carried items only with a portal', () => {
     const save = makeSave({ forge: 1 });
-    save.pendingLoadoutItem = sword({ id: 'p' });
-    expect(temperItem(save, save.pendingLoadoutItem).ok).toBe(true);
+    save.pendingLoadout = [sword({ id: 'p' })];
+    expect(temperItem(save, save.pendingLoadout[0]).ok).toBe(true);
     const carried = [sword({ id: 'c' })];
     refused(save, () => temperItem(save, carried[0], carried), carried);
     getTown(save).portal = true;
@@ -363,9 +363,9 @@ describe('meld', () => {
     const [target, twin] = save.stash;
     expect(meldItems(save, target, twin).ok).toBe(true);
     expect(save.stash).toEqual([target]);
-    save.pendingLoadoutItem = fodder();
-    expect(meldItems(save, target, save.pendingLoadoutItem).ok).toBe(true);
-    expect(save.pendingLoadoutItem).toBeNull();
+    save.pendingLoadout = [fodder()];
+    expect(meldItems(save, target, save.pendingLoadout[0]).ok).toBe(true);
+    expect(save.pendingLoadout).toEqual([]);
     const carried = [fodder({ id: 'c' })];
     const res = meldItems(save, target, carried[0], carried);
     expect(res.ok).toBe(true);

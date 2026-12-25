@@ -174,6 +174,47 @@ export class Renderer {
     if (sprite) this.drawFigure(sprite, this.motion.place(player, now));
   }
 
+  // the weapon in use, turned toward its target and riding along with the attacker
+  drawSwing(entity, now) {
+    const swing = this.motion.swing(entity, now);
+    if (!swing) return;
+    const ts = this.camera.tileSize;
+    const size = (entity.renderScale || 1) > 1 ? 1.5 : 1;
+    const at = this.motion.place(entity, now);
+    const { sx, sy } = this.camera.tileToScreen(at.x, at.y);
+    const cx = sx + ts / 2 + Math.cos(swing.angle) * swing.reach * ts * size;
+    const cy = sy + ts / 2 + Math.sin(swing.angle) * swing.reach * ts * size;
+    if (swing.glow) this.glowAt(swing.glow, cx, cy, ts * 0.9, swing.alpha * 0.8);
+    const ctx = this.ctx;
+    const unit = ts / 16 * size;
+    ctx.save();
+    ctx.globalAlpha = swing.alpha;
+    ctx.translate(cx, cy);
+    ctx.rotate(swing.angle);
+    // mirrored when aiming left, so a blow always falls from above
+    if (Math.cos(swing.angle) < -0.01) ctx.scale(1, -1);
+    ctx.rotate(swing.turn);
+    const px = (x, y, w, h, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x * unit, y * unit, w * unit, h * unit);
+    };
+    if (swing.style === 'claw') {
+      for (const y of [-4, 0, 4]) {
+        px(1, y, 8, 1.5, '#fff3e0');
+        px(-2, y, 3, 1, '#e08a7a');
+      }
+    } else if (swing.style === 'punch') {
+      px(-3, -2, 6, 4, '#3a2230'); px(-2, -3, 4, 6, '#3a2230');
+      px(-2, -2, 4, 4, '#e8b48a');
+    }
+    const sprite = swing.key && this.sprites.get(swing.key);
+    if (sprite) {
+      ctx.rotate(-swing.points * Math.PI / 2);
+      ctx.drawImage(sprite, -swing.grip[0] * unit, -swing.grip[1] * unit, 16 * unit, 16 * unit);
+    }
+    ctx.restore();
+  }
+
   drawItems(map, now) {
     const cam = this.camera;
     const ctx = this.ctx;
@@ -285,7 +326,7 @@ export class Renderer {
     const enemies = map.entities.filter(e => e.type === 'enemy' && e.isAlive());
     this.motion.sync(map, enemies.filter(e => map.isVisible(e.position.x, e.position.y)), now);
     for (const l of lunges) {
-      if (!l.drawn) this.motion.lunge(l.entity, l.dx, l.dy, now);
+      if (!l.drawn) this.motion.lunge(l.entity, l.dx, l.dy, now, l.damageType);
       l.drawn = true;
     }
     const hero = player ? this.motion.glide(this.motion.track(player, now), now) : null;
@@ -311,6 +352,8 @@ export class Renderer {
       this.drawFollowers(map, player, now);
       this.drawPlayer(player, now);
     }
+    for (const enemy of enemies) if (map.isVisible(enemy.position.x, enemy.position.y)) this.drawSwing(enemy, now);
+    if (player) this.drawSwing(player, now);
     this.ctx.restore();
   }
 }

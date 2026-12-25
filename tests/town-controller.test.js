@@ -349,12 +349,12 @@ describe('taps where figures and buildings overlap', () => {
 });
 
 describe('signals and the gate', () => {
-  it('a dirty flag saves and resyncs the queued loadout', () => {
+  it('a dirty flag saves the queued loadout', () => {
     const game = entered();
-    game.pendingStashLoadoutItem = { id: 'gone' };
+    game.saveData.pendingLoadout = [{ id: 'kept', name: 'Kept', slot: 'head' }];
     game.townDirty = true;
     consumeTownSignals(game);
-    expect(game.pendingStashLoadoutItem).toBeNull();
+    expect(loadSaveData().pendingLoadout.map(i => i.id)).toEqual(['kept']);
     expect(game.townDirty).toBe(false);
   });
   it('hub intents go to their screens and ignore unknown ones', () => {

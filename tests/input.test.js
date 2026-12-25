@@ -72,6 +72,7 @@ describe('mapKeyToAction', () => {
     expect(mapKeyToAction('c')).toEqual({ type: 'inventoryBelt' });
     expect(mapKeyToAction('u')).toEqual({ type: 'inventoryUnequip' });
     expect(mapKeyToAction('p')).toEqual({ type: 'stats' });
+    expect(mapKeyToAction('k')).toEqual({ type: 'skillTree' });
   });
 });
 

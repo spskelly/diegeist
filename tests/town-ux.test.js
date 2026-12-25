@@ -15,7 +15,7 @@ import { drawTownScene } from '../src/town-scene.js';
 import { buildTownMap } from '../src/town.js';
 import { getTownHint, initTownFields, enterTownScene, drawTownOverlay, talkToVillager, startTownBuild, updateTown, stepTownVillagers, buildTownQueue, glideToward, TOWN_BAR_HEIGHT } from '../src/town-controller.js';
 import { SHELTER_ENTRANCE_POS } from '../src/town.js';
-import { drawStartMenu, drawDeathSplash } from '../src/game-screens.js';
+import { drawStartMenu, drawDeathSplash, drawHubStash } from '../src/game-screens.js';
 import { Game } from '../src/game.js';
 import { saveRunState, hasSavedRun } from '../src/game-save.js';
 import { openTownPanel, drawTownPanel, handleTownPanelAction } from '../src/town-screens.js';
@@ -169,8 +169,53 @@ function drawHud([w, h], followers, messages) {
   game.ctx = ctx;
   const hud = new HUD(ctx, w, h);
   hud.draw(game.player, game.messageLog, null, { timber: 12, stone: 3 }, { level: 1, progress: 0.5 }, game);
-  return { texts: ctx.texts, hud };
+  const buttons = game.ui.regions.filter(r => r.meta?.label && !['belt', 'skill'].includes(r.action.type));
+  return { texts: ctx.texts, hud, buttons };
 }
+
+// 2026-12-25: the stash pane had an empty title, its text was given no width and shrank to nothing
+describe('stash screen labels', () => {
+  it.each([[390, 844, 0], [390, 844, 2], [1280, 800, 0], [1280, 800, 3]])('%ix%i with %i queued shows both counts', (w, h, n) => {
+    const game = startedGame(new SaveData());
+    const gear = i => ({ id: `g${i}`, name: `Sword ${i}`, type: 'weapon', slot: ['leftHand', 'head', 'torso'][i], rarity: 'COMMON', statBonuses: {} });
+    game.saveData.pendingLoadout = [0, 1, 2].slice(0, n).map(gear);
+    game.saveData.stash = [];
+    Object.assign(game, { ui: { regions: [] }, canvas: { width: w, height: h }, hubStashPane: 'stash', hubStashCursor: 0, hubRunItemsCursor: 0, hubStashScrollOffset: 0, hubRunScrollOffset: 0, hubRunCarryover: [], hubNotice: '' });
+    game.ctx = hudCtx();
+    drawHubStash(game);
+    const shown = game.ctx.texts.map(t => t.text);
+    expect(shown).toContain('Stash (0)');
+    expect(shown.some(t => t.startsWith(`Loadout ${n}/3`))).toBe(true);
+    expect(shown.filter(t => t === '')).toEqual([]);
+  });
+});
+
+describe('dungeon command buttons', () => {
+  it.each([[320, 568], [390, 844], [844, 390], [768, 1024], [1280, 800], [1920, 1080]])('%ix%i: all eight fit, side by side', (w, h) => {
+    const { buttons, texts } = drawHud([w, h], [], ['hello']);
+    expect(buttons.map(b => b.action.type)).toEqual(['wait', 'pickup', 'descend', 'inventory', 'skillTree', 'map', 'stats', 'close']);
+    buttons.forEach((b, i) => {
+      expect(b.x + b.w).toBeLessThanOrEqual(buttons[i + 1]?.x ?? w);
+      const label = texts.find(t => t.text === b.meta.label);
+      expect(label.x).toBeGreaterThanOrEqual(b.x);
+      expect(label.right).toBeLessThanOrEqual(b.x + b.w);
+    });
+  });
+  it('names the keys on a desktop but not on a phone', () => {
+    expect(drawHud([1280, 800], [], ['x']).buttons.map(b => b.meta.label)).toContain('Skills [K]');
+    expect(drawHud([390, 844], [], ['x']).buttons.map(b => b.meta.label)).toContain('Skills');
+  });
+  it('K opens the skill tree from the dungeon and closes it to the same place', () => {
+    const game = Object.create(Game.prototype);
+    Object.assign(game, { skillTreeCursor: 5, skillTreeScrollOffset: 9, state: 'playing' });
+    for (const from of ['playing', 'town', 'pauseMenu']) {
+      game.openSkillTree(from);
+      expect(game).toMatchObject({ state: 'skillTree', skillTreeCursor: 0, skillTreeScrollOffset: 0 });
+      game.handleSkillTreeAction({ type: 'skillTree' });
+      expect(game.state).toBe(from);
+    }
+  });
+});
 
 describe('dungeon HUD rows', () => {
   const long = 'An echo stirs: Lena follows you. Get them out alive, however long this line has to run.';

@@ -16,6 +16,8 @@ Playable game with the v1 core loop, resources, skill trees and the town restora
 - Loot drops with rarity tiers, gear-bound skills, belt consumables with auto-refill
 - Combined inventory UI with inspect panel, compare panel, and character stats overlay
 - Walkable town between runs, with building, villagers and services (see [The Town](#the-town))
+- Pack up to three stashed items, one per equipment slot, for the next run; gear worn at a victory goes to the stash by itself
+- Weapons swing, thrust, shoot or cast at their target (off with reduced motion)
 - Shelter in town for the stash, supplies shop, skill trees, achievements and class change
 - Pause menu with save & quit and skill tree access
 - Split input: arrow keys for movement, WASD for directional attacks
@@ -124,7 +126,7 @@ npx serve dist
 | Enter / Z / Space | Talk or use what is in reach; in build mode, place |
 | B | Open the build panel; in build mode, stop building |
 | L | Open the ledger |
-| P | Skill tree |
+| K / P | Skill tree |
 | Esc | Title screen; in build mode, stop building |
 
 ### Town panels and dialogue
@@ -155,6 +157,7 @@ npx serve dist
 |-----|--------|
 | I / Tab | Open inventory |
 | P | Character stats overlay |
+| K | Skill tree; again to close |
 | Esc | Close any overlay / pause |
 | Arrows | Navigate inventory grid |
 | Left / Right | Switch inventory tabs |
