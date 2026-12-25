@@ -19,6 +19,7 @@ import { SaveData, persistSaveData, loadSaveData, HubShop, SHOP_ITEMS } from '..
 import { generateItem, generateConsumable, createRecallDraught, newItemId, repairItemIds } from '../src/items.js';
 import { equipItem, removeFromInventory, assignToBelt, autoEquipIfSlotEmpty } from '../src/inventory.js';
 import { createPlayer } from '../src/player.js';
+import { useRecall, returnThroughPortal } from '../src/echoes.js';
 import { saveRunState, readRunSnapshot, loadRunState, removeRunSnapshot, hasSavedRun, startNewRun, finalizeRun } from '../src/game-save.js';
 
 let store;
@@ -367,6 +368,105 @@ describe('L4: a run lost to a reload never happened', () => {
     finalizeRun(game, 'Rat');
     expect(getTown(reload()).prep.brews).toEqual({});
     expect(getTown(reload()).launch).toBeNull();
+  });
+
+  // real boot: init() with the browser parts stubbed
+  const boot = () => {
+    const ctx = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 1 }) : k === 'createImageData' || k === 'getImageData' ? (w, h) => ({ data: new Uint8ClampedArray((w || 1) * (h || 1) * 4) }) : () => ({ addColorStop() {} })), set: () => true });
+    const canvas = () => ({ width: 800, height: 600, style: {}, getContext: () => ctx, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) });
+    vi.stubGlobal('window', { innerWidth: 800, innerHeight: 600, addEventListener() {} });
+    vi.stubGlobal('document', { createElement: canvas, addEventListener() {}, body: {} });
+    const game = new Game(canvas());
+    game.loop = () => {};
+    game.init();
+    return game;
+  };
+  const queueRow = (game, row) => {
+    game.hubStashPane = 'stash';
+    game.hubStashCursor = row;
+    game.handleHubStashAction({ type: 'inventoryConfirm' });
+  };
+  const owned = save => names([...save.stash, save.pendingLoadoutItem].filter(Boolean)).sort();
+  const twoItems = () => {
+    const save = builtSave({ apothecary: 3 });
+    save.runHistory = [{}];
+    save.stash = [{ ...sword('a'), name: 'A' }, { ...sword('b'), name: 'B' }];
+    persistSaveData(save);
+    return boot();
+  };
+
+  // 2026-12-25 re-review N1: boot read the queue before the restore, so queueing B destroyed A
+  it('the restored loadout is live at boot, and queueing another item keeps both', () => {
+    const game = twoItems();
+    queueRow(game, 0);
+    game.startNewRun();
+    const next = boot();
+    expect(next.pendingStashLoadoutItem?.name).toBe('A');
+    queueRow(next, 0);
+    expect(owned(loadSaveData())).toEqual(['A', 'B']);
+    expect(loadSaveData().pendingLoadoutItem.name).toBe('B');
+  });
+
+  it('a run started right after a lost one still carries the loadout', () => {
+    const game = twoItems();
+    queueRow(game, 0);
+    game.startNewRun();
+    const next = boot();
+    next.startNewRun();
+    expect(names([...next.player.inventory, ...Object.values(next.player.equipment)].filter(Boolean))).toContain('A');
+  });
+
+  // 2026-12-25 re-review N2: the restore overwrote what was queued while the run was saved
+  it.each([['room in the stash', 0], ['a full stash', 60]])('keeps an item and purchases queued while the run was saved: %s', (_label, filler) => {
+    const game = twoItems();
+    game.saveData.pendingRunPurchases = ['starting_potions'];
+    queueRow(game, 0);
+    game.startNewRun();
+    saveRunState(game);
+    const paused = boot();
+    queueRow(paused, 0);
+    paused.saveData.pendingRunPurchases = ['starting_sword'];
+    for (let i = 0; i < filler; i++) paused.saveData.stash.push({ ...sword(`f${i}`), name: 'F' });
+    persistSaveData(paused.saveData);
+    expect(loadRunState(paused)).toBe(true);
+    boot();
+    for (const save of [loadSaveData(), boot().saveData]) {
+      expect(owned(save).filter(n => n !== 'F')).toEqual(['A', 'B']);
+      expect(save.pendingLoadoutItem.name).toBe('A');
+      expect([...save.pendingRunPurchases].sort()).toEqual(['starting_potions', 'starting_sword']);
+      expect(save.stash.filter(i => i.name === 'F')).toHaveLength(filler);
+    }
+  });
+
+  it('an item queued while saved stays queued when the run took none', () => {
+    const game = twoItems();
+    game.startNewRun();
+    saveRunState(game);
+    const paused = boot();
+    queueRow(paused, 1);
+    loadRunState(paused);
+    const save = boot().saveData;
+    expect(save.pendingLoadoutItem.name).toBe('B');
+    expect(owned(save)).toEqual(['A', 'B']);
+  });
+
+  // 2026-12-25 re-review N3: recall banked the loot, then a reload after the return refunded the prep as well
+  it('a run that banked loot through a recall hands nothing back', () => {
+    const game = twoItems();
+    getTown(game.saveData).prep.brews = { bomb: 1 };
+    queueRow(game, 0);
+    game.startNewRun();
+    game.map.entities = [game.player];
+    game.player.inventory.push(createRecallDraught());
+    game.runMaterials.timber = 40;
+    const before = game.saveData.materials.timber;
+    expect(useRecall(game)).toBe(true);
+    expect(game.saveData.materials.timber).toBe(before + 40);
+    expect(returnThroughPortal(game)).toBe(true);
+    const save = boot().saveData;
+    expect(getTown(save).prep.brews).toEqual({});
+    expect(save.pendingLoadoutItem).toBeNull();
+    expect(getTown(save).launch).toBeNull();
   });
 });
 

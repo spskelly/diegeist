@@ -197,6 +197,9 @@ Companions, void biome, separate dungeon tiers, procedural terrain, cloud saves.
 - **Save shape:** `town` also holds `launch` (what a live run took, to give back if the page closes
   before a snapshot exists), `draughtOwed`, `shown` (intro and milestone scenes), `hints` and
   `lastReturn`. The `homecoming` report also carries `lost` and `refunded`.
+- **Lost runs:** a run lost to a page reload hands back its prep, loadout item and shop purchases at
+  the next boot. An item queued in the meantime returns to the stash, past the limit if needed. A run
+  that has banked loot through a recall hands nothing back, or the prep could be reused without end.
 - **Extra module:** `run-snapshot.js` holds reading, validating and removing the stored run.
 - **Materials:** besides secondary drops from rank 1, the Wilds use `SCRAP_CHANCE` for stone and
   iron and give `FLOOR_CLEAR_SCRAP` per cleared floor.

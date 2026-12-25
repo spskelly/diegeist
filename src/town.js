@@ -9,10 +9,10 @@ export const GATE_POS = { x: 15, y: 1 };
 
 // the road east crosses the river on this row
 const BRIDGE_ROW = 18;
-// river centre column before the meander
+// river center column before the meander
 const RIVER_X = 23;
 
-export const BRIDGE_TILES = [-1, 0, 1].map(dx => ({ x: riverCentre(BRIDGE_ROW) + dx, y: BRIDGE_ROW }));
+export const BRIDGE_TILES = [-1, 0, 1].map(dx => ({ x: riverCenter(BRIDGE_ROW) + dx, y: BRIDGE_ROW }));
 
 // unhoused villagers camp on the plaza, which nothing can be built over
 const CAMP_SPOTS = [
@@ -32,7 +32,7 @@ const BORDER_TREES = [
   [31, 2], [31, 3], [31, 8], [31, 12], [31, 20], [31, 21], [31, 27], [31, 30],
 ];
 
-function riverCentre(y) {
+function riverCenter(y) {
   return RIVER_X + Math.floor(Math.sin(y * 0.4) * 1.5);
 }
 
@@ -44,7 +44,7 @@ function paintGrass(map, x, y, tile) {
 function paintTerrain(map, bridgeRepaired) {
   for (let y = 0; y < TOWN_SIZE; y++) {
     for (let x = 0; x < TOWN_SIZE; x++) {
-      map.setTile(x, y, Math.abs(x - riverCentre(y)) <= 1 ? TILE.TOWN_WATER : TILE.GRASS);
+      map.setTile(x, y, Math.abs(x - riverCenter(y)) <= 1 ? TILE.TOWN_WATER : TILE.GRASS);
       map.setExplored(x, y, true);
       map.setVisible(x, y, true);
     }

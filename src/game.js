@@ -54,7 +54,7 @@ import {
 // game-floor.js — floor generation & transitions
 import { startFloor, handleFloorTransition } from './game-floor.js';
 
-// town-controller.js — the living town
+// town-controller.js: the living town
 import { TOWN_BAR_HEIGHT, initTownFields, enterTownScene, updateTown, drawTownView, tapTown, swipeTown, reconcilePortal } from './town-controller.js';
 
 // game-screens.js — all draw functions
@@ -143,6 +143,9 @@ export class Game {
 
   init() {
     this.saveData = loadSaveData();
+    // before anything reads the save: a lost run hands its loadout and purchases back here.
+    // a reload with a portal open must land in town with the portal intact
+    const portalOpen = reconcilePortal(this.saveData);
     this.pendingStashLoadoutItem = this.saveData.pendingLoadoutItem || null;
     if (this.saveData?.settings?.lastClass && this.classOrder.includes(this.saveData.settings.lastClass)) {
       this.selectedClass = this.saveData.settings.lastClass;
@@ -180,8 +183,6 @@ export class Game {
       this.resizeCanvas();
     });
 
-    // a reload with a portal open must land in town with the portal intact
-    const portalOpen = reconcilePortal(this.saveData);
     if (portalOpen || this.saveData.runHistory?.length > 0) {
       this.enterTown();
     } else {

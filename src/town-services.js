@@ -647,8 +647,12 @@ export function restoreLostRun(save) {
     bounties: [...serviceList(launch.bounties)],
   };
   if (launch.draughtOwed) town.draughtOwed = true;
-  if (launch.loadout) save.pendingLoadoutItem = launch.loadout;
-  if (serviceList(launch.purchases).length) save.pendingRunPurchases = [...launch.purchases];
+  if (launch.loadout) {
+    // something else may have been queued while the run was saved. it goes back even past the stash limit
+    if (save.pendingLoadoutItem) save.stash.push(save.pendingLoadoutItem);
+    save.pendingLoadoutItem = launch.loadout;
+  }
+  save.pendingRunPurchases = [...serviceList(launch.purchases), ...serviceList(save.pendingRunPurchases)];
   return true;
 }
 

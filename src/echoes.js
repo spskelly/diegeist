@@ -243,6 +243,8 @@ export function useRecall(game, item = null) {
     ...runSummary,
     currencyEarned: 0,
     essenceBanked: (runSummary.essenceBanked || 0) + runSummary.currencyEarned,
+    // the run has paid out, so a later reload no longer hands its prep back
+    launch: null,
   };
 
   // the snapshot is written first: a reload in between can lose loot but never copy it

@@ -110,7 +110,7 @@ export class InputHandler {
       if (this.pointerStart.id !== undefined && e.pointerId !== undefined && e.pointerId !== this.pointerStart.id) return;
       const end = toCanvas(e);
       const gesture = classifyPointerGesture(this.pointerStart, end, performance.now() - this.pointerStart.t);
-      // how far the finger travelled, for dragging the town build ghost
+      // how far the finger traveled, for dragging the town build ghost
       this.lastDrag = { dx: end.x - this.pointerStart.x, dy: end.y - this.pointerStart.y };
       this.pointerStart = null;
       if (gesture) this.pendingAction = gesture;

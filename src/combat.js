@@ -57,7 +57,7 @@ export function resolveAttack(attacker, defender, options = {}) {
     }
   }
 
-  // Counterspell — negate a magic attack entirely
+  // Counterspell: negate a magic attack entirely
   if (isMagic && defenderTreeEffects?.counterspell_chance > 0) {
     if (Math.random() < defenderTreeEffects.counterspell_chance) {
       return { hit: false, dodged: false, blocked: true, countered: true, crit: false, damage: 0, killed: false, thornsDamage: 0 };
