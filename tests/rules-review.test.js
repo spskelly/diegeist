@@ -523,6 +523,14 @@ describe('M4: A Full House delivers its extra groups on deep floors', () => {
 
   // 2026-12-25 rules review: floor 9 averaged 6.8 enemies without and 7.0 with the rumor
   it('adds enemies on floors 1 and 9, keeps the start room free and caps a room', () => {
+    // seeded: on free random numbers the average crossed the limit in 6 of 40 runs, the true value is about 3 (2026-12-25)
+    let state = 1;
+    vi.spyOn(Math, 'random').mockImplementation(() => {
+      state = (state + 0x6D2B79F5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    });
     for (const n of [1, 9]) {
       let plain = 0;
       let crowded = 0;
@@ -538,6 +546,7 @@ describe('M4: A Full House delivers its extra groups on deep floors', () => {
       }
       expect((crowded - plain) / 60).toBeGreaterThan(2.5);
     }
+    vi.restoreAllMocks();
   });
 });
 
