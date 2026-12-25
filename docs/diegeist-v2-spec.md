@@ -1,5 +1,7 @@
 # DIEGEIST v2.0 — EXPANSION SPECIFICATION
 
+> Status (2026-12-25): the town, NPC and portal design here is superseded by [the town restoration spec](superpowers/specs/2026-12-25-town-restoration-design.md), which is implemented.
+
 **Roguelite Dungeon Crawler + Persistent Town Builder**
 *Extension Specification — Built on the Diegeist v1 Engine*
 *February 2026*

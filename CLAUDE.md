@@ -11,6 +11,7 @@ npx vitest run tests/combat.test.js   # run a single test file
 npm run build        # build to dist/
 npx serve dist       # serve locally for PWA testing
 npm run playtest     # build + drive the real game headlessly with a bot (needs chromium via `npx playwright install chromium`)
+node scripts/town-sim.mjs [--seed 1] [--runs 50] [--players 200]   # town economy simulation
 ```
 
 ## Architecture
@@ -21,13 +22,24 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 
 `build.js` reads modules in a strict dependency order (`SOURCE_ORDER` array), strips `import`/`export` statements via regex, and injects the combined code into `template.html`. It also emits PWA files (`sw.js`, `manifest.json`, `icon.svg`) into `dist/`.
 
-**When adding a new module:** insert it into `SOURCE_ORDER` in `build.js` *before* any module that references it. The build won't error on missing dependencies — you'll get silent `undefined` at runtime.
+**When adding a new module:** add it to `SOURCE_ORDER` in `build.js`, before any module that uses it at load time. The build fails if a `src/*.js` file is not listed, a listed file is missing or listed twice, or two modules declare the same top-level name (all modules share one scope). It does not check the order itself. Write imports as `import { a, b } from './x.js';` ending in `;`, with no aliases, `export { }` lists or default exports.
 
 ### Module dependency order
 
-`constants` → `resources` → `skill-tree` → `game-map` → `entity` → `player` → `turn-system` → `camera` → `fov` → `pathfinding` → `combat` → `ai` → `dungeon-gen` → `items` → `inventory` → `skills` → `progression` → `message-log` → `input` → `ui` → `sprites` → `renderer` → `hud` → `audio` → `town` → `game-utils` → `game-save` → `game-actions` → `game-floor` → `game-screens` → `game`
+`constants` → `resources` → `town-data` → `town-state` → `skill-tree` → `game-map` → `entity` → `player` → `turn-system` → `camera` → `fov` → `pathfinding` → `combat` → `ai` → `dungeon-gen` → `items` → `run-snapshot` → `inventory` → `skills` → `progression` → `town-services` → `town-dialogue` → `message-log` → `input` → `ui` → `sprites` → `renderer` → `hud` → `audio` → `town` → `town-sprites` → `town-scene` → `game-utils` → `game-save` → `echoes` → `game-actions` → `game-floor` → `game-screens` → `town-screens` → `town-controller` → `game`
 
-`game.js` is the main orchestrator. It imports everything else and runs a state machine (`init`, `startMenu`, `playing`, `pauseMenu`, `skillTree`, `deathSplash`, `deathSaveChoice`, `postDeathMenu`, `victory`, `hubMenu`, `hubShop`, `hubStash`, `hubAchievements`).
+`game.js` is the main orchestrator. It runs a state machine (`init`, `startMenu`, `playing`, `pauseMenu`, `settings`, `skillTree`, `deathSplash`, `deathSaveChoice`, `postDeathMenu`, `victory`, `town`, `hubShop`, `hubStash`, `hubAchievements`).
+
+### Town
+
+- `town-data.js` is pure definitions (buildings, decor, villagers and wishes, brews, waypoints, beacon).
+- Rules: `town-state.js` (`saveData.town`, placement, wishes, restoration) and `town-services.js` (run effects, services, income, `settleReturn`). `town-dialogue.js` picks lines; `echoes.js` is the dungeon side (echoes, followers, recall portal).
+- UI: `town.js` builds the map, `town-controller.js` handles input and sub-states, `town-screens.js` draws panels, `town-scene.js` and `town-sprites.js` draw the town.
+- Panels do not change game state directly. They set `game.townIntent` (leave, build, descend) or `game.townDirty` (save changed); `consumeTownSignals()` acts on them.
+- Town effects: `computeTownRunEffects(save)` is stored as `game.runEffects` at run start, and `refreshPassiveEffects(game)` merges it with the skill tree into `game.treePassiveEffects`.
+- Run snapshot: `run-snapshot.js` reads, validates and removes the stored run; `saveRunState`/`loadRunState` in `game-save.js` fill it, including `runEffects` and the `portal` flag. A new run settles any stored run first.
+- Saves are normalized by `normalizeTownState()` when save data loads (`progression.js`) and by `getTown()` when the stored shape is unusable. A new field in `createTownState()` must also be carried by `normalizeTownState()`.
+- Numbers and their evidence are in `docs/town-tuning.md`; rerun `scripts/town-sim.mjs` after changing them. Design: `docs/superpowers/specs/2026-12-25-town-restoration-design.md`.
 
 ### Key design patterns
 
@@ -41,7 +53,7 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 
 ### Tests
 
-Vitest, `tests/*.test.js`. Tests import directly from `src/` modules (ES module imports, not the built file). No mocking framework — tests create entities and items with factory functions and assert on return values. `tests/game-actions.test.js` and `tests/game-floor.test.js` build a small real game object (open room, player, enemies) to test the orchestration modules.
+Vitest, `tests/*.test.js`. Tests import directly from `src/` modules (ES module imports, not the built file). No mocking framework: tests create entities and items with factory functions and assert on return values. `tests/game-actions.test.js` and `tests/game-floor.test.js` build a small real game object (open room, player, enemies) to test the orchestration modules; `tests/run-helpers.js` holds shared helpers for run-level town tests.
 
 `scripts/playtest.mjs` is the end-to-end check: it builds, serves `dist/`, and plays the game in headless Chromium (keyboard flow through every screen, a god-mode bot across floors, a touch-only flow on a phone viewport). It fails on page errors. CI runs it in `.github/workflows/playtest.yml`.
 

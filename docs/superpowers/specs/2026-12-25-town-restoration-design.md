@@ -3,6 +3,9 @@
 Date: 2026-12-25. Branch: `feat/town-restoration`. Status: approved by delegation (the owner's
 goal said to proceed without questions; decisions marked "call" are Claude's and open to veto).
 
+**Implementation status (2026-12-25): implemented on `feat/town-restoration`.** Deviations from the
+text below are listed in [Deviations](#deviations).
+
 ## Intent
 
 The town was a green field with one hut that opened a text menu. It becomes the persistent half of
@@ -188,3 +191,23 @@ Imports: single `import { a, b } from './x.js';` statements ending in `;`, no al
 
 ## Not in scope
 Companions, void biome, separate dungeon tiers, procedural terrain, cloud saves.
+
+## Deviations
+
+- **Save shape:** `town` also holds `launch` (what a live run took, to give back if the page closes
+  before a snapshot exists), `draughtOwed`, `shown` (intro and milestone scenes), `hints` and
+  `lastReturn`. The `homecoming` report also carries `lost` and `refunded`.
+- **Extra module:** `run-snapshot.js` holds reading, validating and removing the stored run.
+- **Materials:** besides secondary drops from rank 1, the Wilds use `SCRAP_CHANCE` for stone and
+  iron and give `FLOOR_CLEAR_SCRAP` per cleared floor.
+- **Income:** farm and mine count floors walked, so floors skipped by a waypoint start earn nothing.
+  A run dropped before clearing a floor, or a waypoint death without a kill, pays no income, counts
+  no return and rerolls no offers.
+- **Waypoint gear** is on loan and cannot be stashed.
+- **Recall:** the first run packs a free Recall Draught, recall is refused with an enemy adjacent
+  (two tiles for a boss), and at most one brewed draught is packed per run.
+- **Abandoning:** starting a new descent with a saved or portal run settles the old one first (essence
+  paid, half of unbanked materials, followers lost).
+- **Ranks** stop at 10, and only a win at the highest unlocked rank unlocks the next.
+- **Onboarding:** an intro scene, a first-arrival scene and one-time hints were added.
+

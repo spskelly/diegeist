@@ -4,7 +4,7 @@ Tile-based roguelite dungeon crawler built in vanilla JavaScript. Outputs a sing
 
 ## Current Status
 
-Playable game with v1 core loop complete and v2 Phases 1–2 (resources, skill trees) implemented. Class select, explore procedural dungeons, fight, loot, descend, die, persist progression, repeat. Plays with keyboard, mouse or touch, so it works as an installed PWA on a phone.
+Playable game with the v1 core loop, resources, skill trees and the town restoration layer implemented. Class select, explore procedural dungeons, fight, loot, descend, rescue people, rebuild the town, repeat. Plays with keyboard, mouse or touch, so it works as an installed PWA on a phone.
 
 ### Implemented
 
@@ -15,7 +15,8 @@ Playable game with v1 core loop complete and v2 Phases 1–2 (resources, skill t
 - FOV / line-of-sight with exploration fog
 - Loot drops with rarity tiers, gear-bound skills, belt consumables with auto-refill
 - Combined inventory UI with inspect panel, compare panel, and character stats overlay
-- Hub menu between runs (shop, stash, achievements)
+- Walkable town between runs, with building, villagers and services (see [The Town](#the-town))
+- Shelter in town for the stash, supplies shop, skill trees, achievements and class change
 - Pause menu with save & quit and skill tree access
 - Split input: arrow keys for movement, WASD for directional attacks
 - Touch and mouse: tap a tile to walk there, tap an enemy to attack or close in, swipe to step, on-screen buttons for everything else
@@ -33,9 +34,24 @@ Playable game with v1 core loop complete and v2 Phases 1–2 (resources, skill t
 
 ### Known Gaps vs Full Spec
 
-- Town building system (v2 Phase 3+) not yet started
+- Companions, a void biome, separate dungeon tiers, procedural town terrain and cloud saves are out of scope for the town layer
+- Town tuning targets are only partly met (see [docs/town-tuning.md](docs/town-tuning.md))
 - Later content phases (full boss roster, special room mechanics, balance pass) still in progress
 - PWA install prompt requires icon assets (placeholder SVG included; Chrome may need raster PNGs)
+
+## The Town
+
+Hollowmere sank, person by person and house by house. Between runs you walk what is left of it and put it back.
+
+- **Echoes:** every floor holds an echo to step on. It holds a villager, a decor design, a lore page or a cache of materials. A rescued villager follows you and is safe once you take the stairs, recall or win. Die first and they return to their echo. Everything else is kept at once.
+- **Building:** each of the 10 villagers brings the blueprint for one building. Place it with materials from the dungeon, then move it for free or upgrade it to level 3. Decor is refunded in full when removed, and there is a broken bridge to repair.
+- **Wishes:** each villager has three, about where their building stands, what is near it, a deed or a delivery. Talking to them reveals hints; the ledger shows the exact text and whether it holds. Each wish that holds raises that building's output, and all three earn a gift.
+- **Services:** forge (temper, meld, ascend), apothecary (brews), library (tomes), shrine (blessings), tavern (rumors), barracks (bounties and drills), market (wares and material trading). Farm and mine send materials home after runs; the watchtower maps part of each floor.
+- **Recall and portal:** a Recall Draught, used from the belt or bag, takes you home with everything you carry. It will not work with an enemy next to you (two tiles for a boss). The gate then offers a return through the portal; starting a new descent instead closes it. Your first run packs one for free, and the apothecary brews more.
+- **Restoration:** residents, buildings, levels, wishes and lore add up to a percentage.
+- **Start floors:** floor 4 opens once you have reached it and restored 20%, floor 7 at 45%. The gear you get for a deep start is on loan and cannot be stashed.
+- **Ranks:** winning at your highest rank unlocks the next, up to rank 10. Enemies are tougher and essence is greater.
+- **Beacon:** takes any material or essence without limit, and each level adds 2% essence gain.
 
 ## Play
 
@@ -52,9 +68,12 @@ npm install          # install dev dependencies (vitest, playwright)
 npm test             # run unit tests
 npm run build        # build to dist/
 npm run playtest     # build, serve and play the real game headlessly (needs a chromium: npx playwright install chromium)
+node scripts/town-sim.mjs --seed 1 --players 200 --runs 50   # simulate town growth over many runs
 ```
 
 The playtest drives the built game with keyboard, mouse and touch, runs a bot through several floors and fails on any page error. `npm run playtest -- archer 2500` picks the class and turn budget; set `PLAYTEST_SHOTS=./shots` to keep screenshots.
+
+The town simulation prints the same table for the same seed. Its assumptions are listed at the top of `scripts/town-sim.mjs`, and results are recorded in [docs/town-tuning.md](docs/town-tuning.md).
 
 To test PWA features locally, serve the `dist/` folder:
 
@@ -76,6 +95,18 @@ npx serve dist
 | Belt / skill boxes | Use that consumable or skill |
 | Menus and overlays | Tap a row to select, tap again to confirm |
 
+### Town (touch / mouse)
+
+| Gesture | Action |
+|---------|--------|
+| Tap the ground | Walk there |
+| Tap a villager, building, shelter, beacon, gate or bridge | Walk over and use it |
+| Swipe | Step one tile |
+| Bottom buttons | Build, Ledger, Skills, Menu |
+| Build mode: tap | Aim; tap the outline to confirm |
+| Build mode: drag | Move the outline |
+| Build mode: buttons | Done, Place / Move here / Remove |
+
 ### Menus
 
 | Key | Action |
@@ -83,6 +114,29 @@ npx serve dist
 | Arrow keys | Navigate |
 | Enter / Z | Confirm |
 | Esc | Back / close |
+| H | Go to town (title and victory screens) |
+
+### Town
+
+| Key | Action |
+|-----|--------|
+| Arrows / WASD | Walk; in build mode, move the outline |
+| Enter / Z / Space | Talk or use what is in reach; in build mode, place |
+| B | Open the build panel; in build mode, stop building |
+| L | Open the ledger |
+| P | Skill tree |
+| Esc | Title screen; in build mode, stop building |
+
+### Town panels and dialogue
+
+| Key | Action |
+|-----|--------|
+| Up / Down | Move between rows or choices |
+| Left / Right | Change the value on a row, otherwise switch tabs |
+| Tab | Switch tabs |
+| Enter / Z / Space | Confirm or advance dialogue |
+| X | The row's second action; skip waiting story scenes when offered |
+| Esc | Back / close; end the current scene |
 
 ### Gameplay
 
@@ -92,6 +146,7 @@ npx serve dist
 | WASD | Directional attack |
 | Space / . | Wait a turn |
 | G | Pick up item |
+| M | Map overlay |
 | > (Shift + .) | Descend stairs |
 
 ### Inventory & UI
@@ -108,14 +163,15 @@ npx serve dist
 | C | Assign consumable to belt |
 | U | Unequip selected gear slot |
 | Q / E / R / F | Use skill slots |
-| 1 / 2 / 3 | Use belt consumables |
+| 1 / 2 / 3 / 4 | Use belt consumables (the fourth slot has to be unlocked) |
 
 ## Project Structure
 
 ```
-src/               31 modules — the game source
-tests/             23 test files (Vitest)
+src/               41 modules: the game source
+tests/             35 test files (Vitest)
 scripts/playtest.mjs   headless playthrough (Playwright)
+scripts/town-sim.mjs   seeded town economy simulation
 template.html      HTML shell with PWA meta tags and SW registration
 build.js           concatenates src/ into a single HTML file + PWA assets
 dist/              build output (gitignored)
@@ -123,12 +179,12 @@ dist/              build output (gitignored)
   sw.js            cache-first service worker (versioned per build)
   manifest.json    web app manifest
   icon.svg         placeholder app icon
-docs/              specs and implementation roadmaps
+docs/              specs, plans, research and town tuning
 ```
 
 ## Build System
 
-`build.js` reads every module in `src/` in dependency order, strips ES module `import`/`export` syntax, and injects the combined code into `template.html`. It also emits `sw.js`, `manifest.json`, and `icon.svg` into `dist/`. The service worker cache key includes a `Date.now()` stamp so each build invalidates the previous cache.
+`build.js` reads every module in `src/` in dependency order, strips ES module `import`/`export` syntax, and injects the combined code into `template.html`. It fails if a file in `src/` is not listed or two modules declare the same top-level name. It also emits `sw.js`, `manifest.json`, and `icon.svg` into `dist/`. The service worker cache key includes a `Date.now()` stamp so each build invalidates the previous cache.
 
 No bundler, no framework, no external assets at runtime.
 
