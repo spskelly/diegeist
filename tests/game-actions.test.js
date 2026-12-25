@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+afterEach(() => vi.restoreAllMocks());
+
 import { GameMap } from '../src/game-map.js';
 import { Entity } from '../src/entity.js';
 import { TurnSystem } from '../src/turn-system.js';
@@ -296,6 +299,8 @@ describe('boss mechanics', () => {
     const boss = addBoss(game, 'rat_king', { stats: { STR: 10, DEX: 0, CON: 10, INT: 4, WIS: 4, LCK: 0 } });
     boss.position = { x: 11, y: 11 };
     const hp = game.player.hp;
+    // the player can dodge the crown, so the roll is fixed to a hit
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
     expect(runBossMechanic(game, boss)).toBe(false);
     expect(runBossMechanic(game, boss)).toBe(false);
     expect(runBossMechanic(game, boss)).toBe(false);
@@ -323,6 +328,8 @@ describe('boss mechanics', () => {
     const boss = addBoss(game, 'void_tyrant', { speed: 125, stats: { STR: 15, DEX: 0, CON: 16, INT: 12, WIS: 10, LCK: 0 } });
     boss.position = { x: 14, y: 10 };
     const hp = game.player.hp;
+    // 2026-12-25: failed about 1 run in 6 because the player can sidestep. the roll is fixed to a hit
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
     expect(runBossMechanic(game, boss)).toBe(true);
     expect(boss.position).toEqual({ x: 11, y: 10 });
     expect(game.player.hp).toBeLessThan(hp);
@@ -330,5 +337,16 @@ describe('boss mechanics', () => {
     runBossMechanic(game, boss);
     expect(boss.enrageStage).toBe(2);
     expect(boss.speed).toBe(143);
+  });
+
+  it('a sidestepped charge still moves the boss but does no damage', () => {
+    const game = makeGame();
+    const boss = addBoss(game, 'void_tyrant', { speed: 125, stats: { STR: 15, DEX: 0, CON: 16, INT: 12, WIS: 10, LCK: 0 } });
+    boss.position = { x: 14, y: 10 };
+    const hp = game.player.hp;
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    expect(runBossMechanic(game, boss)).toBe(true);
+    expect(boss.position).toEqual({ x: 11, y: 10 });
+    expect(game.player.hp).toBe(hp);
   });
 });
