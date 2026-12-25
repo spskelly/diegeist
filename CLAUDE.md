@@ -26,7 +26,7 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 
 ### Module dependency order
 
-`constants` → `resources` → `town-data` → `town-state` → `skill-tree` → `game-map` → `entity` → `player` → `turn-system` → `camera` → `fov` → `pathfinding` → `combat` → `ai` → `dungeon-gen` → `items` → `run-snapshot` → `inventory` → `skills` → `progression` → `town-services` → `town-dialogue` → `message-log` → `input` → `ui` → `sprites` → `renderer` → `hud` → `audio` → `town` → `town-sprites` → `town-scene` → `game-utils` → `game-save` → `echoes` → `game-actions` → `game-floor` → `game-screens` → `town-screens` → `town-controller` → `game`
+`constants` → `resources` → `town-data` → `town-state` → `skill-tree` → `game-map` → `entity` → `player` → `turn-system` → `camera` → `fov` → `pathfinding` → `combat` → `ai` → `dungeon-gen` → `items` → `run-snapshot` → `inventory` → `skills` → `progression` → `town-services` → `town-dialogue` → `message-log` → `input` → `ui` → `hud` → `audio` → `town` → `town-sprites` → `town-scene` → `dungeon-sprites` → `dungeon-tiles` → `dungeon-light` → `dungeon-motion` → `sprites` → `renderer` → `game-utils` → `game-save` → `echoes` → `game-actions` → `game-floor` → `game-screens` → `town-screens` → `town-controller` → `game`
 
 `game.js` is the main orchestrator. It runs a state machine (`init`, `startMenu`, `playing`, `pauseMenu`, `settings`, `skillTree`, `deathSplash`, `deathSaveChoice`, `postDeathMenu`, `victory`, `town`, `hubShop`, `hubStash`, `hubAchievements`).
 
@@ -40,6 +40,17 @@ Diegeist is a roguelite dungeon crawler. All game code lives in `src/` as ES mod
 - Run snapshot: `run-snapshot.js` reads, validates and removes the stored run; `saveRunState`/`loadRunState` in `game-save.js` fill it, including `runEffects` and the `portal` flag. A new run settles any stored run first.
 - Saves are normalized by `normalizeTownState()` when save data loads (`progression.js`) and by `getTown()` when the stored shape is unusable. A new field in `createTownState()` must also be carried by `normalizeTownState()`.
 - Numbers and their evidence are in `docs/town-tuning.md`; rerun `scripts/town-sim.mjs` after changing them. Design: `docs/superpowers/specs/2026-12-25-town-restoration-design.md`.
+
+### Dungeon drawing
+
+All art is drawn by code: no image files. Nothing here may change game state.
+
+- `dungeon-tiles.js` bakes each floor into one opaque canvas (`DungeonGround`), painting a tile the first time it is explored and again when its type changes. Looks per area are in `DUNGEON_ART`.
+- `dungeon-light.js` keeps one darkness value per tile and stretches it over the screen with smoothing. `dungeon-motion.js` derives gliding, lunges, hit flashes and death puffs from entity positions and hp.
+- `dungeon-sprites.js` draws characters (two idle frames, `<key>_0` and `<key>_1`), bosses and items; `getItemSpriteKey(item)` picks an item's icon. `sprites.js` is the registry.
+- `renderer.js` puts it together: ground, darkness, water and torches, items, echoes, enemies, player. Figures are drawn after the darkness so they stay readable.
+- `prefers-reduced-motion` turns the movement effects off. Menu colors come from `UI_THEME` in `ui.js`.
+- Size and frame-time budgets with measured results: `docs/superpowers/specs/2026-12-25-dungeon-visuals-design.md`.
 
 ### Key design patterns
 

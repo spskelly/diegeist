@@ -1,0 +1,52 @@
+# Dungeon visual overhaul
+
+Status: approved by the owner 2026-12-25 ("go ahead with the visual overhaul/modernization. it's
+important we keep the soul of this (vanilla lightweight pwa)").
+
+## Goal
+The dungeon, characters, HUD and menus look like they belong to the same game as the town.
+
+## Rules that keep the soul
+- No libraries, image files, font files or network requests. Art is drawn in code at load time.
+- One offline HTML file, as before. Budget: the gzipped page grows by at most 25% over the
+  193,045 byte baseline (764,720 bytes raw). Drawing a dungeon frame at 1280x800 takes a median of
+  4 ms or less on the desktop.
+- Looks only. No change to combat, balance, map generation, saves, controls or turn order.
+- Readability beats decoration: enemies, items, stairs, traps, doors and echoes stand out from the
+  scenery, and scenery never looks like something to interact with or something that blocks.
+- `prefers-reduced-motion` turns off gliding, bobbing, flicker and lunges.
+
+## Approach
+Considered: recoloring the old tiles (cheap, still flat); WebGL lighting (a second renderer, fragile
+on old phones); baked 2D canvas layers plus a small light map. Chosen: the last one. It is how the
+town already works.
+
+## Parts
+| Part | File |
+|---|---|
+| Biome ground, walls with a lit front face, doors, stairs, water, props, torches; baked per floor, repainted per tile when a tile changes | `src/dungeon-tiles.js` |
+| Light map: soft edges, remembered areas dim and cool, fades as sight changes; torch glow | `src/dungeon-light.js` |
+| Smooth movement, lunges, hit flashes, death puffs, all derived from game state and never fed back | `src/dungeon-motion.js` |
+| Hero, enemies, bosses, projectiles, item icons | `src/dungeon-sprites.js` |
+| Palette shared by all menus and the HUD | `UI_THEME` in `src/ui.js` |
+
+## Contracts
+- `buildDungeonSprites(createCanvas)` returns canvases by key. Characters face RIGHT and have two idle
+  frames, `<key>_0` and `<key>_1`: `player_fighter|archer|mage`, `rat bat leech slime skeleton
+  skeleton_archer zombie demon cultist` at 16x16, `boss_tyrant boss_brood_mother boss_rat_king
+  boss_bone_lord` at 32x32. Single frame, 16x16: `arrow_projectile`, `arcbolt_projectile` (pointing
+  right), and `item_<name>` icons.
+- `getItemSpriteKey(item)` returns the icon key for any item, with a sensible fallback, or null for
+  a non-item.
+- `SpriteRegistry.get('rat')` falls back to `rat_0`, so callers may use the plain key.
+
+## Measured results (2026-12-25)
+
+| What | Before | After | Budget |
+|---|---|---|---|
+| Page, gzipped (`gzip -9`) | 193,045 bytes | 207,490 bytes | +25% |
+| Median dungeon frame, 1280x800 | 0.75 ms | 2.7 ms | 4 ms |
+
+Frame time is `game.draw()` plus a one-pixel read-back that forces the drawing to finish, median of 60 frames in headless Chromium on the desktop (software drawing), on floors 1, 4, 7 and 10, with nothing else running. It has not been measured on a real phone.
+
+The first version took 4.4 ms. Baking the unexplored backdrop into the floor picture and not drawing under the bottom panel brought it to 2.7 ms. The floor picture and the smoothed light layer are most of what remains.
