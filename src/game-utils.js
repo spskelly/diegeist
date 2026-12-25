@@ -4,8 +4,32 @@ import { computePlayerMaxHp, getLevelStatBonuses } from './player.js';
 import { ACHIEVEMENTS, persistSaveData } from './progression.js';
 import { SKILL_TREES, getLevelForXP, getSkillPointsForLevel, resolvePassiveEffects } from './skill-tree.js';
 import { mergeRunEffects } from './town-services.js';
+import { VILLAGER_DEFS } from './town-data.js';
 
 // Pure utility functions
+
+// floor bosses are titles, so they take "the" rather than "a"
+const TITLED_FOES = ['Brood Mother', 'Rat King', 'Bone Lord', 'Void Tyrant'];
+const RUN_ENDINGS = { Victory: 'Victory!', abandoned: 'You abandoned the descent', recall: 'Recalled to Hollowmere' };
+
+// how a run ended, as a sentence. null when there is nothing to say
+export function describeRunCause(cause) {
+  const text = typeof cause === 'string' ? cause.trim() : '';
+  if (!text || text === 'Unknown') return null;
+  if (Object.prototype.hasOwnProperty.call(RUN_ENDINGS, text)) return RUN_ENDINGS[text];
+  if (/^(a|an|the) /i.test(text)) return `Slain by ${text}`;
+  if (TITLED_FOES.includes(text)) return `Slain by the ${text}`;
+  return `Slain by ${/^[aeiou]/i.test(text) ? 'an' : 'a'} ${text}`;
+}
+
+export function describeLostFollowers(ids) {
+  const list = Array.isArray(ids) ? ids : [];
+  const names = [...new Set(list)]
+    .filter(id => Object.prototype.hasOwnProperty.call(VILLAGER_DEFS, id))
+    .map(id => VILLAGER_DEFS[id].name);
+  if (names.length === 0) return '';
+  return `Lost: ${names.join(', ')}. Their ${names.length === 1 ? 'echo' : 'echoes'} will return.`;
+}
 
 export function isDirectionalAction(action) {
   return action.type === 'move' || action.type === 'attack';

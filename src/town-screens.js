@@ -7,6 +7,7 @@ import { computeTownRunEffects, getTemperCost, temperItem, getMeldPreview, meldI
 import { buildTownSceneSprites } from './town-sprites.js';
 import { registerRegion } from './ui.js';
 import { MATERIALS, MATERIAL_COLORS } from './resources.js';
+import { describeRunCause, describeLostFollowers } from './game-utils.js';
 import { getRarityColor, formatSlotName } from './game-utils.js';
 
 const TOWN_UI = {
@@ -26,7 +27,7 @@ const TOWN_UI = {
 
 const TOWN_UI_PAD = 8;
 const TOWN_ROW_MIN = 44;
-const TOWN_BUTTON_H = 40;
+const TOWN_BUTTON_H = 44;
 const TOWN_FILL_MS = 1400;
 const TOWN_AMOUNTS = [1, 5, 10, 25, 100];
 const TOWN_PART_NAMES = { residents: 'Residents', buildings: 'Buildings', levels: 'Upgrades', wishes: 'Wishes', lore: 'Memories' };
@@ -203,11 +204,11 @@ function townCostChips(save, cost, essence) {
     const need = cost?.[mat];
     if (!(need > 0)) continue;
     const have = save.materials?.[mat] || 0;
-    chips.push({ kind: mat, value: `${townNumber(have)}/${need}`, color: have >= need ? TOWN_UI.met : TOWN_UI.unmet });
+    chips.push({ kind: mat, value: `${need} (have ${townNumber(have)})`, color: have >= need ? TOWN_UI.met : TOWN_UI.unmet });
   }
   if (essence > 0) {
     const have = save.currency || 0;
-    chips.push({ kind: 'essence', value: `${townNumber(have)}/${essence}`, color: have >= essence ? TOWN_UI.met : TOWN_UI.unmet });
+    chips.push({ kind: 'essence', value: `${essence} (have ${townNumber(have)})`, color: have >= essence ? TOWN_UI.met : TOWN_UI.unmet });
   }
   return chips;
 }
@@ -222,6 +223,13 @@ function townAmountChips(amounts) {
 
 function townCanAfford(save, cost, essence = 0) {
   return MATERIALS.every(m => (save.materials?.[m] || 0) >= (cost?.[m] || 0)) && (save.currency || 0) >= essence;
+}
+
+// an unaffordable price says where the missing materials come from
+function townShortLines(save, cost) {
+  const short = MATERIALS.filter(m => (save.materials?.[m] || 0) < (cost?.[m] || 0));
+  if (short.length === 0) return [];
+  return [{ text: `Monsters and cleared floors below drop ${short.join(', ')}.`, color: TOWN_UI.amber }];
 }
 
 // cost helpers in services may return a bare material map or { cost, essence }
@@ -341,7 +349,7 @@ function townBuildEntries(game, panel, town) {
         };
       }
       return {
-        title: def.name, cost: def.costs[0], lines: [{ text: def.blurb }],
+        title: def.name, cost: def.costs[0], lines: [{ text: def.blurb }, ...townShortLines(save, def.costs[0])],
         confirmLabel: 'Place',
         confirm: (g) => {
           if (!townCanAfford(g.saveData, def.costs[0])) return townRefuse(g, `Not enough materials for the ${def.name}.`);
@@ -362,7 +370,7 @@ function townBuildEntries(game, panel, town) {
       }
       const free = Object.keys(def.cost).length === 0;
       entries.push({
-        title: def.name, cost: def.cost,
+        title: def.name, cost: def.cost, lines: townShortLines(save, def.cost),
         right: free ? 'Free' : '', rightColor: TOWN_UI.met,
         confirmLabel: 'Place',
         confirm: (g) => {
@@ -677,7 +685,7 @@ function townUpgradeEntries(game, town, type) {
     rows.push({
       title: `Upgrade to level ${building.level + 1}`,
       cost: def.costs[building.level],
-      lines: [{ text: def.levelText[building.level], color: TOWN_UI.met }],
+      lines: [{ text: def.levelText[building.level], color: TOWN_UI.met }, ...townShortLines(game.saveData, def.costs[building.level])],
       confirmLabel: 'Upgrade',
       confirm: (g) => townApply(g, upgradeBuilding(g.saveData, building.id), `${def.name} upgraded.`),
     });
@@ -703,7 +711,7 @@ function townLedgerEntries(game, panel, town) {
   const save = game.saveData;
   if (panel.tab === 0) {
     const r = getRestoration(save);
-    const rows = [{ title: `${TOWN_NAME} is ${r.percent}% restored`, bar: { frac: r.percent / 100 } }];
+    const rows = [{ title: `${TOWN_NAME} is ${r.percent}% restored`, lines: [{ text: 'Homes and granted wishes raise it.' }], bar: { frac: r.percent / 100 } }];
     for (const [key, label] of Object.entries(TOWN_PART_NAMES)) {
       const part = r[key] || { have: 0, total: 0 };
       rows.push({ title: label, right: `${part.have} of ${part.total}`, rightColor: part.have >= part.total ? TOWN_UI.met : TOWN_UI.muted, bar: { frac: part.total ? part.have / part.total : 0 } });
@@ -881,10 +889,12 @@ function townHomecomingEntries(game, panel, town) {
   if (!report) return [{ title: 'All is quiet', ...done }];
   const list = (v) => (Array.isArray(v) ? v : []);
   const rows = [{
-    title: report.cause === 'Victory' ? 'Victory!' : report.cause ? String(report.cause) : 'You made it back',
+    title: describeRunCause(report.cause) || 'You made it back',
     wrapTitle: true,
     lines: report.floors ? [{ text: `Floors reached: ${report.floors}` }] : [],
   }];
+  const lost = describeLostFollowers(report.lost);
+  if (lost) rows.push({ title: lost, titleColor: TOWN_UI.unmet, wrapTitle: true });
   const before = Number(report.restorationBefore) || 0;
   const after = Number(report.restorationAfter) || 0;
   const t = panel.openedAt === null ? 0 : Math.max(0, Math.min(1, (panel.now - panel.openedAt) / TOWN_FILL_MS));
@@ -981,6 +991,13 @@ function townBuildList(game) {
 
 // ---------- dialogue ----------
 
+// drops this scene and every one queued behind it
+function townSkipStory(game) {
+  game.townPanel = null;
+  game.townIntent = { type: 'skipStory' };
+  return null;
+}
+
 function townBeats(panel) {
   return Array.isArray(panel.args.beats) ? panel.args.beats.filter(b => b && b.text) : [];
 }
@@ -1023,7 +1040,9 @@ function townDialogueAction(game, action) {
     else if (confirm) townPickChoice(game, choices[panel.cursor]);
     return;
   }
-  if (action.type === 'close') {
+  if (action.type === 'inventoryDrop' && panel.args.skippable) {
+    townSkipStory(game);
+  } else if (action.type === 'close') {
     townFinishBeats(game);
   } else if (confirm) {
     if (panel.page < panel.pageCount - 1) panel.page++;
@@ -1102,11 +1121,13 @@ function townDrawDialogue(game) {
   townPortrait(game, ctx, villager ? speakerId : null, x + 12, y + 10, portrait);
   townText(ctx, name, x + portrait + 24, y + 28, w - portrait - 36, 17, TOWN_UI.amber, 'left', true);
   if (villager) townText(ctx, villager.role, x + portrait + 24, y + 50, w - portrait - 36, 12, TOWN_UI.muted);
+  if (panel.args.skippable && !panel.choosing) townButton(game, x + w - 84, y + 8, 76, 'Skip', townSkipStory);
   shown.forEach((line, i) => townText(ctx, line, x + 12, y + head + i * lineH + 4, textW, 14, TOWN_UI.text));
 
   if (!panel.choosing) {
     const more = panel.page < panel.pageCount - 1 || panel.beat < beats.length - 1;
-    townText(ctx, more ? 'Tap to continue' : 'Tap to finish', x + w - 12, y + h - 18, textW, 12, TOWN_UI.faint, 'right');
+    const verb = game.input?.hasTouch ? 'Tap' : 'Enter or click';
+    townText(ctx, `${verb} to ${more ? 'continue' : 'finish'}`, x + w - 12, y + h - 18, textW, 12, TOWN_UI.faint, 'right');
     return;
   }
 
@@ -1226,7 +1247,7 @@ function townDrawEntry(game, entry, m, x, y, width, selected) {
   }
 }
 
-function townDrawMaterials(game, x, y, width) {
+export function townDrawMaterials(game, x, y, width) {
   const save = game.saveData;
   const kinds = [...MATERIALS, 'essence'];
   const slot = width / kinds.length;
@@ -1308,7 +1329,7 @@ function townDrawList(game) {
     bx -= 6;
   }
   if (panel.sub) townButton(game, x + TOWN_UI_PAD, footY, bw, 'Back', { type: 'close' });
-  else if (cw >= 700) townText(ctx, 'Arrows move   Enter select   Esc close', x + 12, footY + TOWN_BUTTON_H / 2, bx - x - 18, 11, TOWN_UI.faint);
+  else if (cw >= 700) townText(ctx, entry?.confirm ? 'Arrows move   Enter select   Esc close' : 'Arrows move   Esc close', x + 12, footY + TOWN_BUTTON_H / 2, bx - x - 18, 11, TOWN_UI.faint);
 
   // the scrolling list
   const viewH = Math.max(TOWN_ROW_MIN, bottom - top);

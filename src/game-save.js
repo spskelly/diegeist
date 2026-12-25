@@ -14,7 +14,7 @@ import { persistSaveData } from './progression.js';
 import { createEmptyMaterials, scaleMaterials } from './resources.js';
 import { createTreeActiveSkills } from './skill-tree.js';
 import { BREW_DEFS } from './town-data.js';
-import { getTown, getUnlockedWaypoints } from './town-state.js';
+import { markTownHint, getTown, getUnlockedWaypoints } from './town-state.js';
 import { computeTownRunEffects, settleReturn } from './town-services.js';
 import { closePortal, secureFollowers, loseFollowers, setFollowers } from './echoes.js';
 import { cloneItem, clearCombatVfx, persistLastClassSelection, syncMilestoneAchievements, recalcPlayerMaxHp, refreshPassiveEffects, getFovRadius, getEntityStatsWithEquipment, createRunTallies, onBeltSlot } from './game-utils.js';
@@ -459,7 +459,15 @@ export function applyTownPrep(game) {
 
   const hasDraught = [...game.player.belt, ...game.player.inventory].some(i => i?.effect === 'recall');
   if (game.saveData.runHistory.length === 0 && !hasDraught) packConsumable(game, createRecallDraught());
+  explainRecall(game);
   persistSaveData(game.saveData);
+}
+
+// the draught is the way home, and nothing else on screen says so
+function explainRecall(game) {
+  const slot = game.player.belt.findIndex(i => i?.effect === 'recall');
+  if (slot === -1 || !markTownHint(game.saveData, 'recall')) return;
+  game.messageLog.add(`Recall Draught: belt slot ${slot + 1} takes you home, keeping all you carry.`, game.turnCount, '#9fe4ff');
 }
 
 export function makeCommonSword() {

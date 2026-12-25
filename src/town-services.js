@@ -2,7 +2,7 @@
 import { EQUIPMENT_SLOTS } from './constants.js';
 import { MATERIALS, createEmptyMaterials } from './resources.js';
 import { generateItem, generateConsumable, CONSUMABLE_TYPES } from './items.js';
-import { BUILDING_DEFS, DECOR_DEFS, VILLAGER_GIFTS, BREW_DEFS, TOME_DEFS, BLESSING_DEFS, RUMOR_DEFS, BOUNTY_DEFS, BEACON_MATERIAL_VALUE, BEACON_BASE_COST, BEACON_COST_GROWTH, BEACON_ESSENCE_PER_LEVEL } from './town-data.js';
+import { VILLAGER_DEFS, BUILDING_DEFS, DECOR_DEFS, VILLAGER_GIFTS, BREW_DEFS, TOME_DEFS, BLESSING_DEFS, RUMOR_DEFS, BOUNTY_DEFS, BEACON_MATERIAL_VALUE, BEACON_BASE_COST, BEACON_COST_GROWTH, BEACON_ESSENCE_PER_LEVEL } from './town-data.js';
 import { getTown, getEffectiveLevel, getOutputMultiplier, addDeed, setDeedMax, unlockDesign, claimGifts, getRestoration } from './town-state.js';
 
 // numbers behind BUILDING_DEFS levelText, index = level - 1. a test keeps them equal.
@@ -624,6 +624,10 @@ export function settleReturn(save, runSummary, runTallies, rng = Math.random) {
     town.rank.unlocked += 1;
   }
 
+  // an unread report must not swallow who is still missing
+  const lost = [...new Set([...(Array.isArray(town.homecoming?.lost) ? town.homecoming.lost : []), ...(Array.isArray(runSummary?.lost) ? runSummary.lost : [])])]
+    .filter(id => Object.prototype.hasOwnProperty.call(VILLAGER_DEFS, id) && !town.villagers[id]);
+
   town.prep = { brews: {}, blessings: [], rumor: null, bounties: [] };
   town.portal = false;
   const arrivals = Object.keys(town.villagers).filter(id => !town.villagers[id].met);
@@ -631,7 +635,7 @@ export function settleReturn(save, runSummary, runTallies, rng = Math.random) {
   rollTownOffers(save, rng); // after gifts so a new discount shows at once
 
   town.homecoming = {
-    cause, floors, income, bounties, arrivals, gifts,
+    cause, floors, income, bounties, arrivals, gifts, lost,
     restorationBefore,
     restorationAfter: getRestoration(save).percent,
   };

@@ -3,14 +3,13 @@
 // bars. rules live in town-state and town-services, panels in town-screens.
 // every function takes the game, like the other game-* modules.
 import { TILE, TOWN_SIZE, TOWN_MOVE_DELAY, PLAYER_CLASSES, BIOME_THEMES } from './constants.js';
-import { MATERIALS, MATERIAL_COLORS } from './resources.js';
 import { BUILDING_DEFS, DECOR_DEFS, VILLAGER_DEFS, TOWN_NAME } from './town-data.js';
-import { getTown, getFootprint, getDoorstep, canPlaceBuilding, placeBuilding, moveBuilding, canPlaceDecor, placeDecor, removeDecorAt, previewPlacement, isWishMet, revealWish, claimGifts, getVillagerStatus, getRestoration } from './town-state.js';
+import { getTown, getFootprint, getDoorstep, canPlaceBuilding, placeBuilding, moveBuilding, canPlaceDecor, placeDecor, removeDecorAt, previewPlacement, isWishMet, revealWish, deliverWish, claimGifts, getVillagerStatus, getRestoration, isTownHintSeen, markTownHint } from './town-state.js';
 import { rollTownOffers } from './town-services.js';
-import { pickVillagerLine, hasNewLine, markLineSeen, getArrivalScene, getGiftScene, getRestorationScene } from './town-dialogue.js';
+import { pickVillagerLine, hasNewLine, markLineSeen, getArrivalScene, getOnboardingScene, getGiftScene, getRestorationScene } from './town-dialogue.js';
 import { buildTownMap, getTownSpawnPos, getCampPos, floodTown, SHELTER_POS, SHELTER_ENTRANCE_POS, BEACON_POS, GATE_POS, BRIDGE_TILES } from './town.js';
 import { drawTownScene } from './town-scene.js';
-import { openTownPanel, handleTownPanelAction, drawTownPanel, fitTownText, wrapTownText } from './town-screens.js';
+import { openTownPanel, handleTownPanelAction, drawTownPanel, fitTownText, wrapTownText, townDrawMaterials } from './town-screens.js';
 import { findPath } from './pathfinding.js';
 import { persistSaveData } from './progression.js';
 import { startNewRun, readRunSnapshot, hasSavedRun } from './game-save.js';
@@ -18,7 +17,8 @@ import { returnThroughPortal, getPortalCarriedItems, savePortalCarriedItems } fr
 import { registerRegion, drawButton } from './ui.js';
 
 // height of the status bars above and below the town view (the scene leaves this free)
-export const TOWN_BAR_HEIGHT = 30;
+// px. 48 leaves 44px tap targets after a 2px margin
+export const TOWN_BAR_HEIGHT = 48;
 const TOWN_WANDER_RANGE = 3;
 // tiles per second a villager walks
 const TOWN_VILLAGER_SPEED = 2.5;
@@ -37,6 +37,7 @@ const TOWN_INTRO = [
 export function initTownFields(game) {
   game.townMap = null;
   game.townPlayerPos = { x: 0, y: 0 };
+  game.townDraw = null;
   game.townMoveTimer = 0;
   game.townTravel = null;
   game.townPanel = null;
@@ -80,6 +81,7 @@ export function enterTownScene(game, notice = '') {
   game.townMap = buildTownMap(getTown(game.saveData));
   game.townRevision = (game.townRevision || 0) + 1;
   game.townPlayerPos = getTownSpawnPos(game.saveData);
+  game.townDraw = null;
   game.townMoveTimer = 0;
   game.townTravel = null;
   game.townPanel = null;
@@ -127,7 +129,7 @@ function openTownQueued(game, item) {
   const save = game.saveData;
   const town = getTown(save);
   const shown = getTownShown(save);
-  const scene = (beats) => beats.length > 0 && openTownPanel(game, 'dialogue', { beats });
+  const scene = (beats) => beats.length > 0 && openTownPanel(game, 'dialogue', { beats, skippable: beats.length > 1 || game.townQueue.length > 0 });
   const remember = (id, line) => {
     const v = town.villagers[id];
     if (!v) return;
@@ -138,8 +140,11 @@ function openTownQueued(game, item) {
     shown.intro = true;
     scene(TOWN_INTRO);
   } else if (item.kind === 'arrival') {
+    // the first one home also says what to do next
+    const first = town.buildings.length === 0 && !Object.entries(town.villagers)
+      .some(([id, v]) => id !== item.id && v.seen?.includes(`${id}_arrival`));
     remember(item.id, `${item.id}_arrival`);
-    scene(getArrivalScene(item.id));
+    scene([...getArrivalScene(item.id), ...(first ? getOnboardingScene(item.id) : [])]);
   } else if (item.kind === 'homecoming') {
     if (town.homecoming) openTownPanel(game, 'homecoming');
     return;
@@ -151,6 +156,39 @@ function openTownQueued(game, item) {
     scene(getRestorationScene(item.percent));
   }
   persistSaveData(save);
+}
+
+// ---------- hints ----------
+
+// the one thing worth pointing at right now. each goes for good once acted on
+export function getTownHint(save) {
+  const town = getTown(save);
+  const id = Object.keys(VILLAGER_DEFS).find(v => town.villagers[v]);
+  if (!id) return null;
+  const def = VILLAGER_DEFS[id];
+  if (town.buildings.length === 0) {
+    if (isTownHintSeen(save, 'build')) return null;
+    const building = BUILDING_DEFS[def.building];
+    const short = Object.entries(building.costs[0]).filter(([mat, n]) => (save.materials?.[mat] || 0) < n);
+    const text = short.length
+      ? `${building.name} needs ${short.map(([mat, n]) => `${n} ${mat}`).join(', ')}: monsters and cleared floors drop it.`
+      : `Open Build to place ${def.name}'s ${building.name}.`;
+    return { id: 'build', text };
+  }
+  if (isTownHintSeen(save, 'wish')) return null;
+  const housed = Object.keys(VILLAGER_DEFS).find(v => town.villagers[v] && town.buildings.some(b => b.type === VILLAGER_DEFS[v].building));
+  if (!housed) return null;
+  return { id: 'wish', text: `Ask ${VILLAGER_DEFS[housed].name} about home: wishes raise restoration.` };
+}
+
+// marks the waiting scenes as played. the homecoming report is news, so it stays
+function skipTownStory(game) {
+  const waiting = game.townQueue;
+  game.townQueue = waiting.filter(q => q.kind === 'homecoming');
+  for (const item of waiting) {
+    if (item.kind !== 'homecoming') openTownQueued(game, item);
+  }
+  game.townPanel = null;
 }
 
 // ---------- villagers ----------
@@ -229,8 +267,23 @@ function townContext(game, id) {
   };
 }
 
+// asked-for wishes the player can pay for right now
+function townDeliverable(save, id) {
+  return getVillagerStatus(save, id).wishes.filter(w => w.revealed && !w.met && w.wish.check.kind === 'give'
+    && Object.entries(w.wish.check.cost).every(([mat, n]) => (save.materials?.[mat] || 0) >= n)).map(w => w.wish);
+}
+
+// 'gift' when there is something to hand over either way, 'talk' for new words
+function townBadgeFor(game, id) {
+  const save = game.saveData;
+  const record = getTown(save).villagers[id];
+  const gift = record.gift && !record.seen?.includes(`${id}_gift`);
+  if (gift || townDeliverable(save, id).length > 0) return 'gift';
+  return hasNewLine(save, id, townContext(game, id)) ? 'talk' : false;
+}
+
 export function refreshTownBadges(game) {
-  for (const v of game.townVillagers || []) v.badge = hasNewLine(game.saveData, v.id, townContext(game, v.id));
+  for (const v of game.townVillagers || []) v.badge = townBadgeFor(game, v.id);
 }
 
 // wanders within reach of home. dt drives the smooth part, now the decisions
@@ -268,10 +321,10 @@ export function stepTownVillagers(game, now, rng = Math.random) {
 // what Enter would do from where the player stands, or null
 export function pickTownTarget({ pos, map, villagers = [], buildings = [], bridgeRepaired = false }) {
   if (!pos || !map) return null;
-  if (pos.x === SHELTER_ENTRANCE_POS.x && pos.y === SHELTER_ENTRANCE_POS.y) return { kind: 'shelter', label: 'Enter the shelter' };
+  if (pos.x === SHELTER_ENTRANCE_POS.x && pos.y === SHELTER_ENTRANCE_POS.y) return { kind: 'shelter', label: 'Enter the shelter', short: 'Shelter' };
   for (const b of buildings) {
     const door = getDoorstep(b);
-    if (door && door.x === pos.x && door.y === pos.y) return { kind: 'building', type: b.type, label: `Enter the ${BUILDING_DEFS[b.type].name}` };
+    if (door && door.x === pos.x && door.y === pos.y) return { kind: 'building', type: b.type, label: `Enter the ${BUILDING_DEFS[b.type].name}`, short: BUILDING_DEFS[b.type].name };
   }
   const gap = (p) => Math.abs(p.x - pos.x) + Math.abs(p.y - pos.y);
   const near = villagers.filter(v => VILLAGER_DEFS[v.id] && gap(v) <= 1).sort((a, b) => gap(a) - gap(b));
@@ -306,6 +359,10 @@ export function activateTownTarget(game, target) {
 function townChoicesFor(game, id) {
   const def = VILLAGER_DEFS[id];
   const choices = [{ label: 'Ask about home', onSelect: (g) => askAboutHome(g, id) }];
+  for (const wish of townDeliverable(game.saveData, id)) {
+    const price = Object.entries(wish.check.cost).map(([mat, n]) => `${n} ${mat}`).join(', ');
+    choices.push({ label: `Give ${price}`, onSelect: (g) => townHandOver(g, id, wish) });
+  }
   if (getVillagerStatus(game.saveData, id).housed) choices.push({ label: 'Services', panel: def.building });
   choices.push({ label: 'Leave', onSelect: () => {} });
   return choices;
@@ -330,12 +387,20 @@ export function talkToVillager(game, id) {
 }
 
 // each ask reveals one more wish, then repeats whatever is still unmet
+function townHandOver(game, id, wish) {
+  if (!deliverWish(game.saveData, id, wish.id).ok) return;
+  commitTownChange(game);
+  game.townNotice = { text: `Wish granted: ${wish.text}`, until: game.getNowMs() + TOWN_NOTICE_MS };
+}
+
 function askAboutHome(game, id) {
+  markTownHint(game.saveData, 'wish');
   const revealed = revealWish(game.saveData, id);
   const open = getVillagerStatus(game.saveData, id).wishes.find(w => !w.met);
   const wish = revealed || open?.wish;
   const text = wish ? wish.hint : 'Nothing. Honestly, nothing. This is home.';
   persistSaveData(game.saveData);
+  if (revealed) game.townNotice = { text: `Wish noted in the Ledger: ${revealed.text}`, until: game.getNowMs() + TOWN_NOTICE_MS };
   const name = VILLAGER_DEFS[id].name;
   openTownPanel(game, 'dialogue', { speaker: name, beats: [{ speaker: name, text }], choices: townChoicesFor(game, id) });
 }
@@ -569,6 +634,8 @@ function runTownIntent(game, intent) {
     rememberTownPos(game);
     game.townQueue = [];
     startNewRun(game);
+  } else if (intent.type === 'skipStory') {
+    skipTownStory(game);
   } else if (intent.type === 'returnPortal') {
     rememberTownPos(game);
     if (!returnThroughPortal(game)) {
@@ -594,6 +661,21 @@ export function consumeTownSignals(game) {
 }
 
 // ---------- update ----------
+
+// where to draw the hero this frame. steps are one tile, so anything longer snaps
+export function glideToward(from, to, step) {
+  const near = from && Math.abs(from.x - to.x) <= 1.5 && Math.abs(from.y - to.y) <= 1.5;
+  if (!near) return { x: to.x, y: to.y };
+  const move = (a, b) => a + Math.sign(b - a) * Math.min(Math.abs(b - a), step);
+  return { x: move(from.x, to.x), y: move(from.y, to.y) };
+}
+
+function glideTownHero(game, now) {
+  const elapsed = Math.max(0, now - (game.townGlideAt ?? now));
+  game.townGlideAt = now;
+  game.townDraw = glideToward(game.townDraw, game.townPlayerPos, elapsed / TOWN_MOVE_DELAY);
+  return game.townDraw;
+}
 
 function townDirection(action) {
   if (!action || (action.type !== 'move' && action.type !== 'attack')) return null;
@@ -681,7 +763,6 @@ function stepTownPlayer(game, dir, now, bump) {
   }
   game.townPlayerPos = { x: nx, y: ny };
   game.townMoveTimer = now;
-  game.camera.centerOn(nx, ny, game.townMap.width, game.townMap.height);
   game.audio?.footstep();
   return true;
 }
@@ -709,6 +790,10 @@ function updateTownWalk(game, action, now) {
       return;
     }
     if (action.type === 'build') {
+      if (getTownHint(game.saveData)?.id === 'build') {
+        markTownHint(game.saveData, 'build');
+        persistSaveData(game.saveData);
+      }
       openTownPanel(game, 'build');
       game.audio?.uiClick();
       return;
@@ -800,8 +885,9 @@ export function updateTown(game, action) {
   consumeTownSignals(game);
   if (game.state !== 'town') return;
   stepTownVillagers(game, now);
+  const hero = glideTownHero(game, now);
   if (game.townBuild) followTownGhost(game);
-  else game.camera.centerOn(game.townPlayerPos.x, game.townPlayerPos.y, game.townMap.width, game.townMap.height);
+  else game.camera.centerOn(hero.x, hero.y, game.townMap.width, game.townMap.height);
 }
 
 // ---------- pointer ----------
@@ -888,18 +974,10 @@ function drawTownTopBar(game) {
   ctx.fillRect(0, 0, w, TOWN_BAR_HEIGHT);
   const name = PLAYER_CLASSES[game.selectedClass]?.name || game.selectedClass;
   const level = save.classLevels?.[game.selectedClass] || 1;
-  drawTownLine(game, `${name} Lv.${level}`, 8, 9, w * 0.45, 12, '#eadfc6');
-  drawTownLine(game, `Restored ${getRestoration(save).percent}%`, w / 2 + 20, 9, w * 0.3, 11, '#94b776', 'center');
-  drawTownLine(game, `Essence ${save.currency || 0}`, w - 8, 9, w * 0.3, 11, '#ffd700', 'right');
-  const slot = Math.min(80, Math.floor((w - 16) / MATERIALS.length));
-  MATERIALS.forEach((mat, i) => {
-    const x = 8 + i * slot;
-    ctx.fillStyle = MATERIAL_COLORS[mat];
-    ctx.fillRect(x, 19, 7, 7);
-    const amount = save.materials?.[mat] || 0;
-    const label = slot >= 70 ? `${mat} ${amount}` : `${mat.slice(0, 2)} ${amount}`;
-    drawTownLine(game, label, x + 10, 23, slot - 12, 10, '#cfc4ab');
-  });
+  drawTownLine(game, `${name} Lv.${level}`, 8, 13, w * 0.55, 13, '#eadfc6');
+  drawTownLine(game, `Restored ${getRestoration(save).percent}%`, w - 8, 13, w * 0.4, 12, '#94b776', 'right');
+  // the same glyphs the panels price things with
+  townDrawMaterials(game, 8, 34, Math.min(w - 16, 480));
   registerRegion(game, 0, 0, w, TOWN_BAR_HEIGHT, () => null);
 }
 
@@ -914,29 +992,34 @@ function drawTownBottomBar(game, buttons) {
   const width = Math.min(120, Math.floor((w - gap * (buttons.length + 1)) / buttons.length));
   const start = Math.floor((w - buttons.length * width - (buttons.length - 1) * gap) / 2);
   buttons.forEach(([label, action, opts], i) => {
-    drawButton(game, start + i * (width + gap), top + 3, width, TOWN_BAR_HEIGHT - 6, label, action, { fontSize: 12, ...opts });
+    drawButton(game, start + i * (width + gap), top + 2, width, TOWN_BAR_HEIGHT - 4, label, action, { fontSize: 13, ...opts });
   });
 }
 
-// a centered strip of text with a backing, returns its rectangle
+// a centered strip of wrapped text with a backing, returns its rectangle
 function drawTownStrip(game, text, y, color) {
   const ctx = game.ctx;
   const w = game.canvas.width;
   ctx.font = '13px monospace';
-  const width = Math.min(w - 8, Math.ceil(ctx.measureText(text).width) + 20);
+  const lines = wrapTownText(ctx, text, Math.min(w - 28, 520));
+  const width = Math.min(w - 8, Math.ceil(Math.max(0, ...lines.map(l => ctx.measureText(l).width))) + 20);
   const x = Math.floor((w - width) / 2);
+  const height = lines.length * 17 + 9;
   ctx.fillStyle = 'rgba(14, 9, 5, 0.85)';
-  ctx.fillRect(x, y, width, 26);
-  drawTownLine(game, text, w / 2, y + 13, width - 12, 13, color, 'center');
-  return { x, y, w: width, h: 26 };
+  ctx.fillRect(x, y, width, height);
+  lines.forEach((line, i) => drawTownLine(game, line, w / 2, y + 13 + i * 17, width - 12, 13, color, 'center'));
+  return { x, y, w: width, h: height };
 }
 
-function drawTownPrompt(game) {
+// above the hero's head, or under their feet when a toast already has that row
+function drawTownPrompt(game, above) {
   const target = currentTownTarget(game);
   if (!target) return;
-  const text = game.input.hasTouch ? target.label : `Enter: ${target.label}`;
+  const text = game.input.hasTouch ? target.label : `Enter: ${target.short || target.label}`;
   const { sy } = game.camera.tileToScreen(game.townPlayerPos.x, game.townPlayerPos.y);
-  const y = Math.max(TOWN_BAR_HEIGHT + 4, Math.round(sy - 36));
+  const floor = above ? above.y + above.h + 4 : TOWN_BAR_HEIGHT + 4;
+  let y = Math.max(floor, Math.round(sy - 36));
+  if (y > sy - 26 && above) y = Math.max(floor, Math.round(sy + game.camera.tileSize + 8));
   const r = drawTownStrip(game, text, y, '#ffd700');
   registerRegion(game, r.x, r.y - 8, r.w, r.h + 16, { type: 'inventoryConfirm' });
 }
@@ -959,8 +1042,12 @@ function drawTownBuildBox(game) {
   ctx.font = '11px monospace';
   // changed wishes first, they are the ones worth reading
   const sorted = [...ghost.preview].sort((a, b) => (b.before !== b.after) - (a.before !== a.after));
+  if (sorted.length > 0) {
+    const key = 'Wishes. Dashed box: range. [x] and green are met, orange not yet.';
+    for (const line of wrapTownText(ctx, key, w - 16)) rows.push([line, '#eadfc6', 11]);
+  }
   for (const p of sorted.slice(0, 5)) {
-    const text = `${p.after ? '[x]' : '[ ]'} ${VILLAGER_DEFS[p.villagerId].name}: ${p.wish.text}`;
+    const text = `${p.after ? '[x]' : '[ ]'} ${VILLAGER_DEFS[p.villagerId].name} wishes: ${p.wish.text}`;
     for (const line of wrapTownText(ctx, text, w - 16).slice(0, 2)) rows.push([line, p.after ? '#94b776' : '#cb7d5c', 11]);
   }
   const height = rows.length * 17 + 8;
@@ -978,22 +1065,30 @@ function drawTownBuildBox(game) {
 export function drawTownView(game, nowMs) {
   if (!game.townMap) return;
   drawTownScene(game, nowMs);
+  drawTownOverlay(game, nowMs);
+}
+
+// everything drawn over the scene: bars, panels, toasts and the prompt
+export function drawTownOverlay(game, nowMs) {
+  const notice = game.townNotice && game.getNowMs() < game.townNotice.until ? game.townNotice.text : '';
+  drawTownTopBar(game);
   if (game.townPanel) {
-    drawTownTopBar(game);
     drawTownPanel(game, nowMs);
+    // the dialogue sits at the bottom, so a toast still has room up top
+    if (notice && game.townPanel.id === 'dialogue') drawTownStrip(game, notice, TOWN_BAR_HEIGHT + 4, '#9fe4ff');
     return;
   }
-  drawTownTopBar(game);
   if (game.townBuild) {
     drawTownBuildBox(game);
     return;
   }
   drawTownBottomBar(game, [['Build', { type: 'build' }], ['Ledger', { type: 'ledger' }], ['Skills', { type: 'stats' }], ['Menu', { type: 'close' }]]);
-  drawTownPrompt(game);
-  if (game.townNotice && game.getNowMs() < game.townNotice.until) {
-    drawTownStrip(game, game.townNotice.text, TOWN_BAR_HEIGHT + 4, '#9fe4ff');
-  } else if ((game.saveData.runHistory?.length || 0) === 0) {
-    // until the first descent, always point at the way down
-    drawTownStrip(game, 'The gate is north. Descend when ready.', TOWN_BAR_HEIGHT + 4, '#ffd700');
-  }
+  let strip = null;
+  const show = (text, color) => { strip = drawTownStrip(game, text, TOWN_BAR_HEIGHT + 4, color); };
+  const hint = notice ? null : getTownHint(game.saveData);
+  if (notice) show(notice, '#9fe4ff');
+  else if (hint) show(hint.text, '#ffd700');
+  // until the first descent, always point at the way down
+  else if ((game.saveData.runHistory?.length || 0) === 0) show('The gate is north. Descend when ready.', '#ffd700');
+  drawTownPrompt(game, strip);
 }

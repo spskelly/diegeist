@@ -22,7 +22,10 @@ import {
   getNaturalRegenInterval,
   getRegenAmount,
   wrapTextLines,
+  describeRunCause,
+  describeLostFollowers,
 } from './game-utils.js';
+import { wrapTownText } from './town-screens.js';
 import { hasSavedRun } from './game-save.js';
 import { BIOME_KEYS } from './audio.js';
 import { registerRegion, drawButton, rowSelectAction, rowConfirmAction } from './ui.js';
@@ -734,7 +737,7 @@ export function drawStartMenu(game) {
 
   ctx.fillStyle = '#8ca2b8';
   ctx.font = `${Math.round(14 * uiScale)}px monospace`;
-  ctx.fillText(panelW < Math.round(560 * uiScale) ? 'Pick a class, then Start Run.' : 'Select class with arrows, then press Enter to begin.', x + Math.round(26 * uiScale), y + Math.round(98 * uiScale));
+  ctx.fillText(panelW < Math.round(560 * uiScale) ? 'Pick a class, then Enter Town.' : 'Select class with arrows, then press Enter to begin.', x + Math.round(26 * uiScale), y + Math.round(98 * uiScale));
 
   const hasSave = hasSavedRun();
   const baseY = y + Math.round(146 * uiScale);
@@ -801,12 +804,16 @@ export function drawStartMenu(game) {
   ctx.font = `${Math.round(14 * uiScale)}px monospace`;
   ctx.fillText(`Stored Essence: ${essence}`, x + Math.round(26 * uiScale), y + panelH - Math.round(46 * uiScale));
   ctx.fillStyle = '#7f94ab';
-  ctx.fillText('Enter/Z: Start Run', x + Math.round(26 * uiScale), y + panelH - Math.round(22 * uiScale));
-  ctx.fillText('H: Town', x + Math.round(210 * uiScale), y + panelH - Math.round(22 * uiScale));
+  const startLabel = hasSave && game.startMenuIndex === 0 ? 'Continue' : 'Enter Town';
+  // a second way to town only matters when the first button is Continue
+  const townToo = startLabel === 'Continue';
+  const roomForHints = panelW >= Math.round(520 * uiScale);
+  if (!townToo || roomForHints) ctx.fillText(`Enter/Z: ${startLabel}`, x + Math.round(26 * uiScale), y + panelH - Math.round(22 * uiScale));
+  if (townToo && roomForHints) ctx.fillText('H: Town', x + Math.round(210 * uiScale), y + panelH - Math.round(22 * uiScale));
   const sbW = Math.round(120 * uiScale);
   const sbH = Math.round(30 * uiScale);
-  drawButton(game, x + panelW - sbW * 2 - Math.round(36 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, 'Town', { type: 'hub' });
-  drawButton(game, x + panelW - sbW - Math.round(24 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, hasSave && game.startMenuIndex === 0 ? 'Continue' : 'Start Run', { type: 'inventoryConfirm' }, { active: true });
+  if (townToo) drawButton(game, x + panelW - sbW * 2 - Math.round(36 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, 'Town', { type: 'hub' });
+  drawButton(game, x + panelW - sbW - Math.round(24 * uiScale), y + panelH - sbH - Math.round(16 * uiScale), sbW, sbH, startLabel, { type: 'inventoryConfirm' }, { active: true });
 }
 
 export function drawDeathSplash(game) {
@@ -822,15 +829,28 @@ export function drawDeathSplash(game) {
 
   ctx.fillStyle = '#ff5a5a';
   ctx.font = `${Math.round(58 * uiScale)}px monospace`;
-  ctx.fillText('YOU DIED', Math.round(w * 0.5 - 160 * uiScale), Math.round(h * 0.45));
+  ctx.fillText('YOU DIED', Math.round((w - ctx.measureText('YOU DIED').width) / 2), Math.round(h * 0.45));
 
   ctx.fillStyle = '#d3d9df';
   ctx.font = `${Math.round(15 * uiScale)}px monospace`;
-  const cause = game.runSummary?.causeOfDeath || 'Unknown';
-  ctx.fillText(`Killed by: ${cause}`, Math.round(w * 0.5 - 100 * uiScale), Math.round(h * 0.45) + Math.round(40 * uiScale));
+  const cause = describeRunCause(game.runSummary?.causeOfDeath) || 'The dark took you';
+  let y = Math.round(h * 0.45) + Math.round(40 * uiScale);
+  const center = (text) => {
+    for (const line of wrapTownText(ctx, text, w - 24)) {
+      ctx.fillText(line, Math.round((w - ctx.measureText(line).width) / 2), y);
+      y += Math.round(20 * uiScale);
+    }
+  };
+  center(cause);
+  const lost = describeLostFollowers(game.runSummary?.lost);
+  if (lost) {
+    ctx.fillStyle = '#ff9a9a';
+    center(lost);
+  }
   if (game.deathSplashFrames >= 25) {
     ctx.fillStyle = '#f2f6fb';
-    ctx.fillText('Press Enter or tap to continue', Math.round(w * 0.5 - 140 * uiScale), Math.round(h * 0.45) + Math.round(78 * uiScale));
+    y += Math.round(18 * uiScale);
+    center('Press Enter or tap to continue');
   }
   registerRegion(game, 0, 0, w, h, { type: 'inventoryConfirm' });
 }
@@ -884,7 +904,11 @@ export function drawPostDeathMenu(game) {
   const h = game.canvas.height;
   const uiScale = Math.max(1, Math.min(1.5, Math.min(w, h) / 900));
   const panelW = Math.min(Math.round(520 * uiScale), w - 40);
-  const panelH = Math.min(Math.round(360 * uiScale), h - 40);
+  const lost = describeLostFollowers(game.runSummary?.lost);
+  ctx.font = `${Math.round(14 * uiScale)}px monospace`;
+  const lostLines = lost ? wrapTownText(ctx, lost, panelW - Math.round(40 * uiScale)) : [];
+  const lostH = lostLines.length * Math.round(18 * uiScale);
+  const panelH = Math.min(Math.round(360 * uiScale) + lostH, h - 40);
   const x = Math.floor((w - panelW) / 2);
   const y = Math.floor((h - panelH) / 2);
 
@@ -929,6 +953,11 @@ export function drawPostDeathMenu(game) {
       matOffset = Math.round(48 * uiScale);
     }
   }
+
+  ctx.fillStyle = '#ff9a9a';
+  ctx.font = `${Math.round(14 * uiScale)}px monospace`;
+  lostLines.forEach((line, i) => ctx.fillText(line, x + Math.round(20 * uiScale), y + Math.round(188 * uiScale) + matOffset + i * Math.round(18 * uiScale)));
+  matOffset += lostH;
 
   const options = ['Retry', 'Town', 'Main Menu'];
   for (let i = 0; i < options.length; i++) {

@@ -50,8 +50,9 @@ export class Camera {
   // inverse of tileToScreen; used to turn a tap on the canvas into a tile coordinate
   screenToTile(sx, sy) {
     return {
-      x: Math.floor((sx - this.offsetX) / this.tileSize) + this.x,
-      y: Math.floor((sy - this.offsetY) / this.tileSize) + this.y,
+      // added before flooring: the town camera can rest between tiles
+      x: Math.floor((sx - this.offsetX) / this.tileSize + this.x),
+      y: Math.floor((sy - this.offsetY) / this.tileSize + this.y),
     };
   }
 

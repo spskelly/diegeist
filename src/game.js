@@ -496,7 +496,8 @@ export class Game {
         this.hubRunCarryover = [];
       }
       this.state = 'postDeathMenu';
-      this.postDeathMenuIndex = 0;
+      // the town first: that is where the run is reported
+      this.postDeathMenuIndex = 1;
     }
   }
 

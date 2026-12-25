@@ -1,4 +1,5 @@
 import { TILE_SPRITE_MAP } from './sprites.js';
+import { getSceneSprites } from './town-scene.js';
 
 export class Renderer {
   constructor(canvas, spriteRegistry, camera) {
@@ -16,8 +17,8 @@ export class Renderer {
 
   drawMap(map) {
     const cam = this.camera;
-    for (let ty = cam.y; ty < cam.y + cam.viewportHeight && ty < map.height; ty++) {
-      for (let tx = cam.x; tx < cam.x + cam.viewportWidth && tx < map.width; tx++) {
+    for (let ty = Math.floor(cam.y); ty < cam.y + cam.viewportHeight && ty < map.height; ty++) {
+      for (let tx = Math.floor(cam.x); tx < cam.x + cam.viewportWidth && tx < map.width; tx++) {
         if (!map.isExplored(tx, ty)) continue;
 
         const tileId = map.getTile(tx, ty);
@@ -67,31 +68,62 @@ export class Renderer {
     }
   }
 
-  drawEchoes(map) {
+  // a drifting memory light: soft rings, a bright shard and two motes circling it
+  drawEchoes(map, now = Date.now()) {
     const ts = this.camera.tileSize;
-    const px = f => Math.floor(ts * f);
+    const unit = ts / 16;
+    const time = Number.isFinite(now) ? now : 0;
+    const ctx = this.ctx;
+    const disc = (x, y, r, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
     for (const echo of map.echoes || []) {
       if (echo.opened || !this.camera.isInView(echo.x, echo.y)) continue;
       // the watchtower marks echoes through the dark
       if (!map.isVisible(echo.x, echo.y) && !(echo.marked && map.isExplored(echo.x, echo.y))) continue;
       const { sx, sy } = this.camera.tileToScreen(echo.x, echo.y);
-      this.ctx.fillStyle = 'rgba(120, 220, 255, 0.25)';
-      this.ctx.fillRect(sx + px(0.15), sy + px(0.15), px(0.7), px(0.7));
-      this.ctx.fillStyle = '#bdf2ff';
-      this.ctx.fillRect(sx + px(0.42), sy + px(0.2), px(0.16), px(0.6));
-      this.ctx.fillRect(sx + px(0.2), sy + px(0.42), px(0.6), px(0.16));
+      // two echoes never bob in step
+      const phase = time / 520 + echo.x * 1.7 + echo.y * 2.3;
+      const cx = sx + ts / 2 + Math.sin(phase * 0.6) * unit;
+      const cy = sy + ts * 0.45 + Math.sin(phase) * unit * 1.5;
+      const pulse = 1 + Math.sin(phase * 1.4) * 0.08;
+      disc(cx, sy + ts * 0.88, unit * 3, 'rgba(120, 220, 255, 0.22)');
+      disc(cx, cy, unit * 11 * pulse, 'rgba(110, 200, 255, 0.10)');
+      disc(cx, cy, unit * 7 * pulse, 'rgba(140, 225, 255, 0.20)');
+      disc(cx, cy, unit * 4 * pulse, 'rgba(255, 228, 160, 0.45)');
+      const px = (dx, dy, w, h, color) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(cx + dx * unit), Math.round(cy + dy * unit), Math.ceil(w * unit), Math.ceil(h * unit));
+      };
+      px(-1, -4, 2, 8, '#bdf2ff');
+      px(-3, -1, 6, 2, '#bdf2ff');
+      px(-2, -2, 4, 4, '#e9fbff');
+      px(-1, -1, 2, 2, '#fff6cf');
+      for (const offset of [0, Math.PI]) {
+        px(Math.cos(phase * 1.3 + offset) * 6, Math.sin(phase * 1.3 + offset) * 3, 1, 1, '#ffe39a');
+      }
     }
   }
 
+  // the town's own villager art; the dungeon sprite set has none
+  villagerSprite(key) {
+    if (!this.townSprites && typeof document !== 'undefined') this.townSprites = getSceneSprites();
+    return this.sprites.get(key) || this.townSprites?.[key] || null;
+  }
+
   // rescued villagers trail behind; they take no tile and no turns
-  drawFollowers(map, player) {
+  drawFollowers(map, player, now = Date.now()) {
     const ts = this.camera.tileSize;
     const trail = map.followerTrail || [];
     (map.followers || []).forEach((id, i) => {
       const spot = trail[i] || player.position;
       const { sx, sy } = this.camera.tileToScreen(spot.x, spot.y);
       const shift = trail[i] ? 0 : Math.floor(ts * 0.3) * (i + 1);
-      const sprite = this.sprites.get(`villager_${id}_0`);
+      const frame = (Math.floor(now / 320) + i) % 2;
+      const sprite = this.villagerSprite(`villager_${id}_${frame}`);
       if (sprite) {
         this.ctx.drawImage(sprite, sx - shift, sy, ts, ts);
         return;

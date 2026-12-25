@@ -186,6 +186,8 @@ export function secureFollowers(game) {
 }
 
 export function loseFollowers(game) {
+  // the log is hidden by the death screens, so the summary carries the names too
+  if (game.runSummary) game.runSummary.lost = [...(game.followers || [])];
   for (const id of game.followers || []) {
     game.messageLog.add(`${VILLAGER_DEFS[id]?.name || id} was lost in the dark. Their echo will return.`, game.turnCount, '#ff9a9a');
   }

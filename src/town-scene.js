@@ -6,7 +6,7 @@ import { buildTownSceneSprites, paintGrassTile, paintGrassPatch, paintGroundClut
 // forest ring painted around the map so the camera never shows black
 export const TOWN_MARGIN = 20;
 // height of the status bars the game draws over the top and bottom
-const SCENE_BAR = 30;
+const SCENE_BAR = 48;
 const DAY_PHASES = ['morning', 'day', 'dusk', 'night'];
 const TIME_TINTS = {
   morning: { color: '#ffe6d2', glow: 0.15 },
@@ -147,7 +147,7 @@ function makeTownCanvas(w, h) {
   return canvas;
 }
 
-function getSceneSprites() {
+export function getSceneSprites() {
   if (!townSceneSprites) townSceneSprites = buildTownSceneSprites(makeTownCanvas);
   return townSceneSprites;
 }
@@ -332,7 +332,7 @@ function collectDrawables(game, sprites, nowMs) {
     add(`villager_${v.id}_${v.frame ? 1 : 0}`, x, y, { shadow: 10, layer: 1, badge: v.badge });
   }
 
-  const pos = game.townPlayerPos;
+  const pos = game.townDraw || game.townPlayerPos;
   const hero = pos && game.sprites?.get(`player_${game.selectedClass}`);
   if (hero) {
     list.push({ sprite: hero, base: pos.y, layer: 2, x: pos.x, px: pos.x * 16, py: pos.y * 16 - 1, w: 16, h: 16, shadow: 10 });
@@ -391,8 +391,8 @@ function getGlow(color) {
 function drawShimmer(view, game, nowMs) {
   const cam = game.camera;
   const step = Math.floor(nowMs / 220);
-  for (let y = cam.y - 1; y <= cam.y + cam.viewportHeight + 1; y++) {
-    for (let x = cam.x - 1; x <= cam.x + cam.viewportWidth + 1; x++) {
+  for (let y = Math.floor(cam.y) - 1; y <= cam.y + cam.viewportHeight + 1; y++) {
+    for (let x = Math.floor(cam.x) - 1; x <= cam.x + cam.viewportWidth + 1; x++) {
       if (x < 0 || y < 0 || x >= TOWN_SIZE || y >= TOWN_SIZE) continue;
       if (game.townMap.getTile(x, y) !== TILE.TOWN_WATER) continue;
       const phase = (step + Math.floor(tsHash(x, y, 3) * 9)) % 9;
@@ -473,6 +473,14 @@ function drawBadge(view, d, nowMs) {
     c.fillStyle = color;
     c.fillRect(view.sx(bx), view.sy(by), view.sx(bx + w) - view.sx(bx), view.sy(by + h) - view.sy(by));
   };
+  // only gifts and deliveries shout; new talk is a small dot
+  if (d.badge !== 'gift') {
+    box(x + 2, y + 5, 4, 6, TOWN_ART.outline);
+    box(x + 1, y + 6, 6, 4, TOWN_ART.outline);
+    box(x + 2, y + 6, 4, 4, TOWN_ART.gold);
+    box(x + 2, y + 6, 2, 1, '#fff1b0');
+    return;
+  }
   box(x, y - 1, 8, 12, TOWN_ART.outline);
   box(x - 1, y, 10, 10, TOWN_ART.outline);
   box(x, y, 8, 10, TOWN_ART.gold);

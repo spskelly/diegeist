@@ -409,7 +409,6 @@ async function townFlow(page, label, touch) {
   await press(page, 'Enter');
   check((await state(page)) === 'postDeathMenu', `${label}: death should reach the post death menu, got ${await state(page)}`);
   await shot(page, tag('postdeath'));
-  await press(page, 'ArrowDown');
   await press(page, 'Enter');
   await d.wait(() => window.__game.state === 'town' && window.__game.townPanel, null, 'coming home should show a scene');
   for (let i = 0; i < 8 && (await d.panelId()) !== 'homecoming'; i++) await press(page, 'Escape');
@@ -529,7 +528,7 @@ async function townFlow(page, label, touch) {
     await tap(r.x, r.y);
   };
   const rowsAt = () => page.evaluate(() => window.__game.ui.regions.filter(r => typeof r.action === 'function').map(r => ({ x: r.x + 10, y: r.y + r.h / 2 })));
-  await tapLabel('Start Run');
+  await tapLabel('Enter Town');
   check((await state(page)) === 'town', 'touch: start run reaches town');
   await frames(page, 6);
   await shot(page, 'phone-intro');

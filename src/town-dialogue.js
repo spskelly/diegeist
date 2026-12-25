@@ -1,4 +1,4 @@
-import { VILLAGER_DEFS } from './town-data.js';
+import { BUILDING_DEFS, VILLAGER_DEFS } from './town-data.js';
 import { getTown, getVillagerStatus } from './town-state.js';
 
 const DIALOGUE_MOODS = ['camping', 'settled', 'content', 'delighted'];
@@ -616,6 +616,29 @@ export function getVillagerScript(id) {
 
 export function getArrivalScene(id) {
   return dialogueBeats(dialogueEntry(VILLAGER_SCRIPTS, id)?.arrival);
+}
+
+// said once after the first rescue: where materials come from, build, wishes
+const ONBOARD_LINES = {
+  lena: [
+    'A farm takes {cost}. You will not find that up here. The things below carry it, and every floor you clear turns some up.',
+    'Bring it home, open Build and put me somewhere sunny. Then ask me about home. Every wish you grant, more of the town comes back.',
+  ],
+  kael: [
+    'No forge without {cost}. It is all below now: kill what carries it, clear floors, haul it up.',
+    'Then open Build and set my forge down. After, ask me about home. Do right by me and the town gets more of itself back.',
+  ],
+  any: [
+    'I remember how to build it: {cost}. That lies below, on whatever you kill and on every floor you clear.',
+    'Open Build when you have it. Once I am settled, ask me about home. Every wish granted brings more of the town back.',
+  ],
+};
+
+export function getOnboardingScene(id) {
+  const def = dialogueEntry(VILLAGER_DEFS, id);
+  if (!def) return [];
+  const cost = Object.entries(BUILDING_DEFS[def.building].costs[0]).map(([k, n]) => `${n} ${k}`).join(' and ');
+  return (ONBOARD_LINES[id] || ONBOARD_LINES.any).map(text => ({ speaker: def.name, text: text.replace('{cost}', cost) }));
 }
 
 export function getGiftScene(id) {

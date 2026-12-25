@@ -2,6 +2,7 @@ import { STAT_NAMES, SKILL_SLOT_COUNT } from './constants.js';
 import { VILLAGER_DEFS } from './town-data.js';
 import { SKILL_SLOT_KEYS } from './skills.js';
 import { registerRegion, drawButton } from './ui.js';
+import { fitTownText } from './town-screens.js';
 
 const STATUS_EFFECT_LABELS = {
   thorns: 'Thorns',
@@ -18,6 +19,39 @@ const STATUS_EFFECT_LABELS = {
   slowed: 'Slowed',
   stunned: 'Stunned',
 };
+
+// flows the newest messages into rows of differing width, dropping the oldest
+// until they fit. rows beside the belt panel are shorter than rows below it
+export function layoutHudLog(ctx, messages, widths) {
+  if (widths.length === 0) return [];
+  for (let start = 0; start < messages.length; start++) {
+    const rows = [];
+    let fits = true;
+    for (let i = start; i < messages.length && fits; i++) {
+      let line = '';
+      for (const word of String(messages[i].text).split(/\s+/).filter(Boolean)) {
+        const joined = line ? `${line} ${word}` : word;
+        if (!line || ctx.measureText(joined).width <= widths[rows.length]) {
+          line = joined;
+          continue;
+        }
+        rows.push({ text: line, message: i });
+        line = word;
+        if (rows.length >= widths.length) {
+          fits = false;
+          break;
+        }
+      }
+      if (fits) rows.push({ text: line, message: i });
+      if (rows.length > widths.length) fits = false;
+      else if (rows.length === widths.length && i < messages.length - 1) fits = false;
+    }
+    // the newest message is shown even when it alone is too long
+    if (!fits && start < messages.length - 1) continue;
+    return rows.slice(0, widths.length).map((r, i) => ({ ...r, text: fitTownText(ctx, r.text, widths[i]) }));
+  }
+  return [];
+}
 
 export class HUD {
   constructor(ctx, canvasWidth, canvasHeight) {
@@ -84,6 +118,21 @@ export class HUD {
       ctx.fillRect(x + Math.floor(size * 0.2), y + Math.floor(size * 0.45), Math.floor(size * 0.6), Math.floor(size * 0.2));
       ctx.fillStyle = '#c8cfdb';
       ctx.fillRect(x + Math.floor(size * 0.5), y + Math.floor(size * 0.3), Math.floor(size * 0.16), Math.floor(size * 0.16));
+      return;
+    }
+
+    if (effect === 'recall') {
+      // a flask with a little lit door in it: the way home
+      const px = (fx, fy, fw, fh, color) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x + Math.floor(size * fx), y + Math.floor(size * fy), Math.max(1, Math.floor(size * fw)), Math.max(1, Math.floor(size * fh)));
+      };
+      px(0.38, 0.1, 0.24, 0.14, '#8a6434');
+      px(0.4, 0.22, 0.2, 0.16, '#bfe9ff');
+      px(0.18, 0.36, 0.64, 0.54, '#3aa6c9');
+      px(0.24, 0.4, 0.1, 0.4, '#bfe9ff');
+      px(0.4, 0.52, 0.28, 0.38, '#ffe39a');
+      px(0.45, 0.46, 0.18, 0.08, '#ffe39a');
       return;
     }
 
@@ -200,14 +249,14 @@ export class HUD {
 
     // XP bar
     if (xpData) {
-      const xpBarStartX = infoX;
-      const xpBarStartY = hpBarY + Math.round(48 * s);
+      const xpBarStartX = hpBarX;
+      const xpBarStartY = hpBarY + Math.round(31 * s);
       ctx.fillStyle = '#d9e1ea';
       ctx.font = `${Math.round(11 * s)}px monospace`;
       ctx.fillText(`Lv${xpData.level}`, xpBarStartX, xpBarStartY);
 
       const xpBStartX = xpBarStartX + Math.round(40 * s);
-      const xpBW = Math.round(100 * s);
+      const xpBW = Math.max(20, Math.min(Math.round(100 * s), hpBarW - Math.round(40 * s)));
       const xpBH = Math.round(5 * s);
 
       ctx.fillStyle = '#1a2030';
@@ -231,7 +280,8 @@ export class HUD {
 
     ctx.fillStyle = '#90a0b0';
     ctx.font = `${Math.round(10 * s)}px monospace`;
-    ctx.fillText('BELT', beltX, beltY - Math.round(5 * s));
+    const draught = player.belt.findIndex(i => i?.effect === 'recall');
+    ctx.fillText(draught === -1 ? 'BELT' : `BELT  ${draught + 1}: Recall`, beltX, beltY - Math.round(5 * s));
     ctx.fillText('SKILLS', skillX, skillY - Math.round(5 * s));
 
     for (let i = 0; i < player.belt.length; i++) {
@@ -281,9 +331,9 @@ export class HUD {
     const statLine = STAT_NAMES.map(stat => `${stat}:${stats[stat] || 0}`).join(narrow ? ' ' : '  ');
     ctx.fillStyle = '#b6c2cd';
     ctx.font = `${Math.round((narrow ? 10 : 11) * s)}px monospace`;
-    ctx.fillText(statLine, Math.round(12 * s), y + Math.round(50 * s));
+    ctx.fillText(statLine, Math.round(12 * s), y + Math.round(55 * s));
 
-    // followers and active status effects share a line
+    // followers and active status effects get their own row
     const followers = game?.followers || [];
     if (followers.length > 0 || player.statusEffects?.length > 0) {
       ctx.font = `${Math.round(10 * s)}px monospace`;
@@ -293,24 +343,31 @@ export class HUD {
       });
       if (followers.length > 0) buffStrs.unshift(`With you: ${followers.map(id => VILLAGER_DEFS[id]?.name || id).join(', ')}`);
       ctx.fillStyle = '#7ad1a0';
-      ctx.fillText(buffStrs.join('  '), Math.round(12 * s), y + Math.round(62 * s));
+      ctx.fillText(fitTownText(ctx, buffStrs.join('  '), leftAreaW - Math.round(12 * s)), Math.round(12 * s), y + Math.round(69 * s));
     }
 
     const messages = messageLog.getRecent(4);
     ctx.font = `${Math.round(11 * s)}px monospace`;
-    const messageStartY = y + Math.round(72 * s);
+    const messageStartY = y + Math.round((followers.length > 0 || player.statusEffects?.length > 0 ? 84 : 72) * s);
     const messageLineH = Math.round(16 * s);
-    for (let i = 0; i < messages.length; i++) {
-      const alpha = i === messages.length - 1 ? 1.0 : 0.5 + (i / messages.length) * 0.3;
-      if (messages[i].color) {
-        const r = parseInt(messages[i].color.slice(1, 3), 16);
-        const g = parseInt(messages[i].color.slice(3, 5), 16);
-        const b = parseInt(messages[i].color.slice(5, 7), 16);
+    const widths = [];
+    for (let rowY = messageStartY; rowY <= y + Math.round(138 * s); rowY += messageLineH) {
+      const beside = rowY - Math.round(11 * s) < rightPanelY + rightPanelH;
+      widths.push((beside ? leftAreaW : this.canvasWidth - Math.round(12 * s)) - Math.round(12 * s));
+    }
+    const rows = layoutHudLog(ctx, messages, widths);
+    for (let i = 0; i < rows.length; i++) {
+      const { color } = messages[rows[i].message];
+      const alpha = rows[i].message === messages.length - 1 ? 1.0 : 0.5 + (rows[i].message / messages.length) * 0.3;
+      if (color) {
+        const r = parseInt(color.slice(1, 3), 16);
+        const g = parseInt(color.slice(3, 5), 16);
+        const b = parseInt(color.slice(5, 7), 16);
         ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
       } else {
         ctx.fillStyle = `rgba(200, 200, 200, ${alpha})`;
       }
-      ctx.fillText(messages[i].text, Math.round(12 * s), messageStartY + i * messageLineH);
+      ctx.fillText(rows[i].text, Math.round(12 * s), messageStartY + i * messageLineH);
     }
 
     ctx.restore();
