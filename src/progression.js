@@ -1,5 +1,7 @@
 // src/progression.js
 
+import { createTownState, normalizeTownState } from './town-state.js';
+
 export const ACHIEVEMENTS = [
   { id: 'rat_slayer', name: 'Rat Slayer', description: 'Kill 50 rats across all runs', condition: { type: 'kill', target: 'Rat', count: 50 }, bonus: { type: 'damage_mult', value: 1.05, scope: 'floor_1_2' } },
   { id: 'sharpshooter', name: 'Sharpshooter', description: 'Land 100 critical hits as Archer', condition: { type: 'crits', class: 'archer', count: 100 }, bonus: { type: 'crit_chance', value: 0.02, scope: 'archer' } },
@@ -45,6 +47,7 @@ export class SaveData {
     this.skillPoints = { fighter: 0, archer: 0, mage: 0 };
     this.skillInvestments = { fighter: {}, archer: {}, mage: {} };
     this.townPlayerPos = null;
+    this.town = createTownState();
   }
 
   addCurrency(amount) {
@@ -131,6 +134,7 @@ export class SaveData {
       skillPoints: this.skillPoints,
       skillInvestments: this.skillInvestments,
       townPlayerPos: this.townPlayerPos,
+      town: this.town,
     });
   }
 
@@ -146,6 +150,8 @@ export class SaveData {
     if (!save.skillPoints) save.skillPoints = { fighter: 0, archer: 0, mage: 0 };
     if (!save.skillInvestments) save.skillInvestments = { fighter: {}, archer: {}, mage: {} };
     if (!save.townPlayerPos) save.townPlayerPos = null;
+    // also covers saves from before the town existed
+    save.town = normalizeTownState(save.town);
     return save;
   }
 }

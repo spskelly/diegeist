@@ -160,6 +160,8 @@ export const TILE = {
   // Town tiles (100+ range)
   GRASS: 100, TOWN_PATH: 101, TOWN_WATER: 102, TOWN_ROCK: 103, TOWN_HILL: 104,
   SHELTER: 105, SHELTER_ENTRANCE: 106,
+  BRIDGE: 107, BRIDGE_BROKEN: 108, BEACON: 109, DUNGEON_GATE: 110, GATE_WALL: 111,
+  TOWN_TREE_FIXED: 112, BUILDING: 113, DOORSTEP: 114, DECOR_BLOCK: 115, DECOR_FLAT: 116,
   properties: {
     0: { name: 'Wall', walkable: false, blocksLOS: true },
     1: { name: 'Floor', walkable: true, blocksLOS: false },
@@ -176,5 +178,15 @@ export const TILE = {
     104: { name: 'Hill', walkable: true, blocksLOS: false },
     105: { name: 'Shelter', walkable: false, blocksLOS: true },
     106: { name: 'Shelter Entrance', walkable: true, blocksLOS: false },
+    107: { name: 'Bridge', walkable: true, blocksLOS: false },
+    108: { name: 'Broken Bridge', walkable: false, blocksLOS: false },
+    109: { name: 'Beacon', walkable: false, blocksLOS: false },
+    110: { name: 'Dungeon Gate', walkable: true, blocksLOS: false },
+    111: { name: 'Gate Wall', walkable: false, blocksLOS: true },
+    112: { name: 'Old Tree', walkable: false, blocksLOS: true },
+    113: { name: 'Building', walkable: false, blocksLOS: true },
+    114: { name: 'Doorstep', walkable: true, blocksLOS: false },
+    115: { name: 'Decoration', walkable: false, blocksLOS: false },
+    116: { name: 'Ground Decoration', walkable: true, blocksLOS: false },
   },
 };
