@@ -39,6 +39,7 @@ export const SOURCE_ORDER = [
   'dungeon-tiles.js',
   'dungeon-light.js',
   'dungeon-motion.js',
+  'frame-pacer.js',
   'sprites.js',
   'renderer.js',
   'game-utils.js',

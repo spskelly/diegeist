@@ -6,6 +6,7 @@ import { MessageLog } from './message-log.js';
 import { InputHandler } from './input.js';
 import { SpriteRegistry } from './sprites.js';
 import { Renderer } from './renderer.js';
+import { FramePacer } from './frame-pacer.js';
 import { HUD } from './hud.js';
 import { tickCooldowns, updateActiveSkills } from './skills.js';
 import { HubShop, loadSaveData, persistSaveData, ACHIEVEMENTS } from './progression.js';
@@ -134,6 +135,7 @@ export class Game {
     this._settingsSavedAmbientBiome = null;
     this.skillTreeReturnState = 'pauseMenu';
     this.combatVfx = { floatingTexts: [], projectiles: [], lunges: [] };
+    this.pacer = new FramePacer();
     initTownFields(this);
     // tap targets registered by the draw functions each frame
     this.ui = { regions: [] };
@@ -196,6 +198,7 @@ export class Game {
     this.canvas.height = window.innerHeight;
     // setting the size resets the context, which would blur the pixel art
     if (this.ctx) this.ctx.imageSmoothingEnabled = false;
+    this.pacer?.redraw();
     if (this.hud) this.hud.resize(this.canvas.width, this.canvas.height);
     this.syncCameraViewport();
   }
@@ -1116,9 +1119,10 @@ export class Game {
 
   loop(nowMs = null) {
     const frameNow = typeof nowMs === 'number' ? nowMs : this.getNowMs();
+    this.pacer.noteInput(this.input, frameNow);
     this.update();
     updateCombatVfx(this, frameNow);
-    this.draw(frameNow);
+    if (this.pacer.shouldDraw(this, frameNow)) this.draw(frameNow);
     requestAnimationFrame(nextMs => this.loop(nextMs));
   }
 }

@@ -44,9 +44,21 @@ town already works.
 
 | What | Before | After | Budget |
 |---|---|---|---|
-| Page, gzipped (`gzip -9`) | 193,045 bytes | 208,147 bytes | +25% |
+| Page, gzipped (`gzip -9`) | 193,045 bytes | 208,900 bytes | +25% |
 | Median dungeon frame, 1280x800 | 0.75 ms | 2.7 ms | 4 ms |
 
 Frame time is `game.draw()` plus a one-pixel read-back that forces the drawing to finish, median of 60 frames in headless Chromium on the desktop (software drawing), on floors 1, 4, 7 and 10, with nothing else running. It has not been measured on a real phone.
 
 The first version took 4.4 ms. Baking the unexplored backdrop into the floor picture and not drawing under the bottom panel brought it to 2.7 ms. The floor picture and the smoothed light layer are most of what remains.
+
+### Drawing less when idle (2026-12-25)
+
+`frame-pacer.js` skips drawing when nothing is moving. Input is still read on every refresh, and the frame that uses a key press or tap is always drawn.
+
+| Value | Setting | Why |
+|---|---|---|
+| `IDLE_FRAME_MS` | 46 ms | every third refresh at 60 Hz, 20 frames a second |
+| `STROLL_FRAME_MS` | 30 ms | 30 a second while villagers walk; judged from step size (about 3 px), not tested on a phone |
+| `FRAME_ACTIVE_MS` | 1500 ms | full rate after input; longer than the longest effect without its own timer (homecoming bars, 1400 ms) |
+
+Measured in headless Chromium at 1280x800: 60 frames drawn over 181 refreshes while idle, 61 of 61 with a key held. Battery use on a phone has not been measured.
