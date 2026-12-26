@@ -63,6 +63,7 @@ All art is drawn by code: no image files. Nothing here may change game state.
 - **BSP dungeon generation:** recursive space partitioning with room archetypes (`corridor-heavy`, `cavernous`, `hybrid`), then corridor carving, room typing (start/boss/special), enemy spawning, and loot placement.
 - **Percentage mitigation:** `calculateDamage()` scales `base × stat/5 × weapon` and then removes 2% per point of CON (WIS against magic), capped at 60%. Max HP comes from `computePlayerMaxHp()` (class base + 2×CON, +8% per level, tree multiplier) and must be recomputed via `recalcPlayerMaxHp(game)` whenever gear or level changes.
 - **Hit regions:** every draw function registers tap targets through `registerRegion()` / `drawButton()` in `ui.js`; `Game.translatePointerAction()` turns taps and swipes into the same action objects the keyboard produces. Regions are cleared at the start of each `draw()`.
+- **Held keys:** the game paces them, not the keyboard. Auto-repeat actions carry `repeat: true`; `paceHeldAction()` (dungeon) and `updateTownWalk()` (town) step from `input.getHeldDirection()` instead. Menus still use the repeats.
 - **Skill hotbar:** four slots (`SKILL_SLOT_COUNT`). Slot 0 is the class skill when a matching weapon is equipped, then bound gear skills, then skill-tree actives (`player.treeActiveSkills`, persistent objects so cooldowns survive `updateActiveSkills()`).
 
 ### Tests

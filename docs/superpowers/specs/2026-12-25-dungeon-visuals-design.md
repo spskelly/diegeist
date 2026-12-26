@@ -66,3 +66,21 @@ An attack shows the weapon in hand, using the same picture as its inventory icon
 | `FRAME_ACTIVE_MS` | 1500 ms | full rate after input; longer than the longest effect without its own timer (homecoming bars, 1400 ms) |
 
 Measured in headless Chromium at 1280x800: 60 frames drawn over 181 refreshes while idle, 61 of 61 with a key held. Battery use on a phone has not been measured.
+
+### Held walking (2026-12-26)
+
+Holding an arrow key stalled and jumped. The keyboard's auto-repeat set the pace (simulated here as a 500 ms pause, then a press every 33 ms), faster than the hero can glide (`GLIDE_MS`, 95 ms), so the drawn hero fell behind until it snapped (`SNAP_TILES`). The game now paces held keys itself.
+
+| Value | Setting | Why |
+|---|---|---|
+| `HOLD_DELAY_MS` | 180 ms | longer than a quick tap, so a tap stays one step; judged, not measured on people |
+| `TRAVEL_STEP_MS` | 70 ms | shared with tap-to-travel; slow enough for the glide to keep up. 12 tiles a second at 60 Hz |
+| `TOWN_MOVE_DELAY` | 120 ms | unchanged; steps now follow the glide's clock, so there is no pause on each tile |
+
+Measured over 0.8 s of a held key in headless Chromium, 48 frames:
+
+| Where | Frames standing still | Jumps over one tile (whole hold) | Speed, tiles a second |
+|---|---|---|---|
+| Dungeon | 9, now 0 | 6, now 0 | 0 to 179, now 12 |
+| Town, arrows | 12, now 0 | 12, now 0 | 0 to 104, now 7.5 to 9 |
+| Town, W A S D | 15, now 0 | 14, now 0 | 0 to 111, now 7.5 to 9 |

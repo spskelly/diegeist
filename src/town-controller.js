@@ -23,6 +23,7 @@ const TOWN_WANDER_RANGE = 3;
 // tiles per second a villager walks
 const TOWN_VILLAGER_SPEED = 2.5;
 const TOWN_NOTICE_MS = 5000;
+const TOWN_FRAME_MAX_MS = 50; // a longer gap between frames is a pause, not walking
 const TOWN_MILESTONES = [25, 50, 75, 100];
 const TOWN_OFFER_BUILDINGS = ['tavern', 'barracks', 'market'];
 const TOWN_STEPS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
@@ -758,8 +759,12 @@ function stepTownPlayer(game, dir, now, bump) {
   const nx = pos.x + dir.dx;
   const ny = pos.y + dir.dy;
   if (!townWalkable(game.townMap, nx, ny)) {
-    const target = bump && game.townMap.inBounds(nx, ny) ? townBumpTarget(game, nx, ny) : null;
-    if (target) travelToTownTarget(game, target);
+    const target = game.townMap.inBounds(nx, ny) ? townBumpTarget(game, nx, ny) : null;
+    // a press walks to the door from anywhere along the wall; a held key only opens a door it is at
+    if (target && (bump || townPathTo(game, townGoals(game, target))?.length === 0)) {
+      game.input.releaseHeld?.();
+      travelToTownTarget(game, target);
+    }
     return false;
   }
   // a villager in the way swaps places rather than blocking a narrow path
@@ -769,7 +774,11 @@ function stepTownPlayer(game, dir, now, bump) {
     other.y = pos.y;
   }
   game.townPlayerPos = { x: nx, y: ny };
-  game.townMoveTimer = now;
+  // steps keep the glide's clock, not the frame's, or the hero would pause a moment on every tile
+  const due = game.townMoveTimer + TOWN_MOVE_DELAY;
+  const fromRest = Math.max(game.townGlideAt ?? now, now - TOWN_FRAME_MAX_MS);
+  if (now < due) game.townMoveTimer = now;
+  else game.townMoveTimer = !bump && now - due < TOWN_FRAME_MAX_MS ? due : fromRest;
   game.audio?.footstep();
   return true;
 }
@@ -823,7 +832,7 @@ function updateTownWalk(game, action, now) {
     }
   }
 
-  const pressed = townDirection(action);
+  const pressed = action?.repeat ? null : townDirection(action);
   if (pressed) {
     // a fresh press always steps, however brief
     game.townTravel = null;

@@ -73,12 +73,18 @@ export class InputHandler {
     this.listening = true;
     this._handler = (e) => {
       if (!this.listening) return;
-      this.heldKeys.add(e.key);
+      if (!e.repeat) {
+        // newest last, so the latest direction wins
+        this.heldKeys.delete(e.key);
+        this.heldKeys.add(e.key);
+      }
       if (this.onInput) this.onInput();
       const action = mapKeyToAction(e.key);
       if (action) {
         e.preventDefault();
-        this.pendingAction = action;
+        // the keyboard's own auto-repeat is marked, and never replaces a real press
+        if (!e.repeat) this.pendingAction = action;
+        else if (!this.pendingAction || this.pendingAction.repeat) this.pendingAction = { ...action, repeat: true };
       }
     };
     this._upHandler = (e) => {
@@ -86,6 +92,14 @@ export class InputHandler {
     };
     document.addEventListener('keydown', this._handler);
     document.addEventListener('keyup', this._upHandler);
+    // a key let go while another window has focus never reports it
+    this._blurHandler = () => this.releaseHeld();
+    window.addEventListener('blur', this._blurHandler);
+  }
+
+  // forget what is held; those keys must be pressed again to count
+  releaseHeld() {
+    this.heldKeys.clear();
   }
 
   // pointer events cover mouse, pen and touch. coordinates are converted to
@@ -132,6 +146,7 @@ export class InputHandler {
     this.listening = false;
     if (this._handler) document.removeEventListener('keydown', this._handler);
     if (this._upHandler) document.removeEventListener('keyup', this._upHandler);
+    if (this._blurHandler) window.removeEventListener('blur', this._blurHandler);
     if (this.canvas) {
       this.canvas.removeEventListener('pointerdown', this._pointerDown);
       this.canvas.removeEventListener('pointerup', this._pointerUp);
@@ -149,10 +164,12 @@ export class InputHandler {
   }
 
   getHeldDirection() {
-    if (this.heldKeys.has('ArrowUp'))    return { dx: 0, dy: -1 };
-    if (this.heldKeys.has('ArrowDown'))  return { dx: 0, dy: 1 };
-    if (this.heldKeys.has('ArrowLeft'))  return { dx: -1, dy: 0 };
-    if (this.heldKeys.has('ArrowRight')) return { dx: 1, dy: 0 };
-    return null;
+    // the newest direction still down: an arrow ('move') or w, a, s, d ('attack')
+    let held = null;
+    for (const key of this.heldKeys) {
+      const action = mapKeyToAction(key);
+      if (action?.type === 'move' || action?.type === 'attack') held = action;
+    }
+    return held;
   }
 }

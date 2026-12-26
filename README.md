@@ -230,7 +230,7 @@ npx serve dist
 
 ```
 src/               46 modules: the game source
-tests/             45 test files (Vitest)
+tests/             46 test files (Vitest)
 scripts/playtest.mjs   headless playthrough (Playwright)
 scripts/town-sim.mjs   seeded town economy simulation
 template.html      HTML shell with PWA meta tags and SW registration

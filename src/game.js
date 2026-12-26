@@ -87,6 +87,8 @@ import { getXPForNextLevel, XP_TABLE } from './skill-tree.js';
 
 // milliseconds between automatic steps when travelling to a tapped tile
 export const TRAVEL_STEP_MS = 70;
+// how long an arrow key is held before one step turns into walking
+export const HOLD_DELAY_MS = 180;
 
 export class Game {
   constructor(canvas) {
@@ -147,6 +149,7 @@ export class Game {
     initTownFields(this);
     // tap targets registered by the draw functions each frame
     this.ui = { regions: [] };
+    this.holdStepAt = 0; // when a held key may act again in the dungeon
     // tap-to-travel state for the dungeon and the town
     this.travel = null;
   }
@@ -395,6 +398,23 @@ export class Game {
     const seenEnemies = new Set(map.entities.filter(e => e.type === 'enemy' && e.isAlive() && map.isVisible(e.position.x, e.position.y)).map(e => e.id));
     this.travel = { path, mode, targetId, lastStepMs: 0, startHp: this.player.hp, seenEnemies };
     return this.stepTravel();
+  }
+
+  // held keys act at the game's pace. the keyboard's auto-repeat waits half a second and then
+  // fires faster than the hero can glide, which made held walking stall and jump
+  paceHeldAction(action) {
+    const now = this.getNowMs();
+    if (action && !action.repeat) {
+      this.holdStepAt = now + HOLD_DELAY_MS;
+      return action;
+    }
+    if (!action || action.type === 'move') {
+      const held = this.input.getHeldDirection();
+      action = held?.type === 'move' ? held : null;
+    }
+    if (!action || now < this.holdStepAt) return null;
+    this.holdStepAt = now + TRAVEL_STEP_MS;
+    return action;
   }
 
   // one step of an in-progress travel, or null when it is time to stop
@@ -851,6 +871,7 @@ export class Game {
 
   update() {
     let action = this.input.consume();
+    if (this.state === 'playing' && !this.inventoryOpen && !this.statsOpen && !this.mapOpen) action = this.paceHeldAction(action);
     if (action && (action.type === 'tap' || action.type === 'swipe')) {
       action = this.translatePointerAction(action);
     } else if (action) {
